@@ -1,0 +1,26 @@
+# UI & Frontend Guardrails (`core/ui/`)
+
+Framework-agnostic presentation guardrails applicable across frontend and mobile stacks (Flutter, React, Vue, SwiftUI, Jetpack Compose, Angular). Combine with `core/AGENTS.md` and `core/architecture/AGENTS.md`.
+
+## Screens, State Holders & Data Flow
+
+- **Organize by domain & avoid God Screens:** Group each screen by domain (`<domain>/` page, route-scoped state holder/ViewModel, and optional domain-scoped sub-components). Keep top-level screen files focused on state-holder coordination and high-level layout; promote sub-components to shared UI only when reused across features.
+- **ID-only route boundary & cache-first loading (`getById`):** Never pass full persisted domain entities across route boundaries (or ephemeral navigation state when a persisted `id` exists). Extract `id` from route parameters and resolve via `Result<T?>`-returning `Repository.getById(id)` so deep links and reloads always work. Expose loading, error, and nullable entity (`null` = not found) state.
+- **Decoupled state holders (SSOT via Repository):** Never couple two screen state holders directly (no direct imports, references, or cross-holder callbacks). Share reactive state through a shared `Repository` (initialize from `current`, subscribe to its stream, and unsubscribe on cleanup), or return a navigation result for simple one-to-one flows.
+- **Zero business logic in Views:** Views/pages only render, format for display, show UI feedback/navigation, and dispatch events — never compute derived business totals, define business constants or validation regexes, assemble complex domain entities, or orchestrate multi-step workflows. Put calculations/validations in `domain/rules/` (trivial single-model checks in `domain/models/`) and orchestration in the state holder (or `domain/use_cases/` for 4+ repository calls).
+- **Pure data in state holders (no UI copy/icons/colors):** Expose only pure domain data (domain enums, counts, positions, typed status/error enums) — never user-facing copy, localized strings, icons, or raw colors. Resolve display labels, titles, and icons via exhaustive `switch`/`match` mappers in the UI layer.
+- **Declarative parent-child flow:** In composite/multi-step screens, the screen state holder owns shared flow state (current step, inputs, selections, validation flags); pass data down via props and events up via callbacks, keeping child steps stateless and free of imperative parent-to-child state access.
+- **No silent validation failures:** Never ignore failed form, wizard step, or action validation taps. Expose a validation flag or typed error enum from the state holder, render clear inline error feedback in the View, and clear it immediately once the user updates the input or selection.
+
+## Reusable Components & UX Consistency
+
+- **UI reuse & Rule of 2:** Before building a visual block (headers, sticky bottom bars, filter toolbars, error/empty states, section cards, status badges, key-value rows), search existing shared components — never privately reimplement an existing one. Keep single-screen components local to their feature; extract patterns repeated across **2+ screens** with shared structure and purpose immediately to shared components and replace duplicates. Keep component APIs simple with clear props — avoid conflicting boolean flags.
+- **Own-layer helpers & assets:** Map domain enums to display labels, titles, and icons in one shared UI mapper file (never duplicate magic strings across screens); place pure formatters in `utils/`, domain parsing/normalization in `domain/models/` or `domain/rules/`, and asset paths in centralized constants.
+- **No hardcoded domain copy in parameterized components:** When a reusable component accepts content props (`title`, `actionLabel`, etc.), pass all domain-specific copy (`description`, `subtitle`, `emptyMessage`) as parameters instead of hardcoding partial text inside the component.
+- **Consistent voice, pluralization & formatting:** Keep one user-facing voice and grammatical register app-wide (never mix *tuteo*, *voseo*, and *ustedeo*), handle singular vs. plural properly (`count == 1 ? '1 item' : '$count items'`), and apply uniform number/currency/date formatting across list, summary, and detail views.
+- **Consistent shared wrappers:** Use project shared wrappers consistently (e.g., a shared media/image wrapper for remote URLs and error placeholders) instead of mixing raw primitives across screens.
+
+## Design Tokens & Routing
+
+- **Semantic design tokens:** Centralize color roles, semantic statuses (`success`, `warning`, `info`), typography, spacing, and radii in a single theme/token module with light and dark presets. UI code must consume semantic tokens — never hardcode raw hex colors, ad-hoc typography styles, or magic spacing/radius values.
+- **Centralized, encoded routes & declarative nesting:** Separate route constants and typed path builders (URL-encoding every dynamic parameter) from router wiring. Model parent-child navigation stacks with declarative nested routes rather than imperative chained navigation calls, place route-specific guards on each route rather than one monolithic global guard, and keep route builders free of side effects.

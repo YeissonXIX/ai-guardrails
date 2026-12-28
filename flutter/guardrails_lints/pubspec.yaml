@@ -1,0 +1,17 @@
+name: flutter_guardrails_lints
+description: Custom Dart analyzer plugin enforcing Flutter architecture guardrails.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.13.5
+
+dependencies:
+  analysis_server_plugin: ^0.3.27
+  analyzer: ^14.8.0
+
+dev_dependencies:
+  analyzer_testing: any
+  lints: ^6.0.0
+  test: ^1.25.0
+  test_reflective_loader: ^0.4.0

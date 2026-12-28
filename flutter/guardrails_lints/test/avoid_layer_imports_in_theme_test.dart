@@ -1,0 +1,89 @@
+// ignore_for_file: non_constant_identifier_names
+
+import 'package:analyzer_testing/analysis_rule/analysis_rule.dart';
+import 'package:flutter_guardrails_lints/src/rules/avoid_layer_imports_in_theme.dart';
+import 'package:test_reflective_loader/test_reflective_loader.dart';
+
+void main() {
+  defineReflectiveTests(AvoidLayerImportsInThemeTest);
+}
+
+@reflectiveTest
+class AvoidLayerImportsInThemeTest extends AnalysisRuleTest {
+  @override
+  void setUp() {
+    rule = AvoidLayerImportsInTheme();
+    super.setUp();
+
+    newFile('$testPackageLibPath/theme/app_colors.dart', '''
+abstract final class AppColors {}
+''');
+
+    newFile('$testPackageLibPath/utils/color_utils.dart', '''
+abstract final class ColorUtils {}
+''');
+
+    newFile('$testPackageLibPath/config/app_environment.dart', '''
+class AppEnvironment {}
+''');
+
+    newFile('$testPackageLibPath/domain/models/order.dart', '''
+class Order {}
+''');
+
+    newFile('$testPackageLibPath/pages/home/home_page.dart', '''
+class HomePage {}
+''');
+
+    newFile('$testPackageLibPath/widgets/app_button.dart', '''
+class AppButton {}
+''');
+  }
+
+  Future<void> test_siblingThemeUtilsAndConfigNotDuplicated_areValid() async {
+    final file = newFile(
+      '$testPackageLibPath/theme/app_theme.dart',
+      '''
+import 'package:test/theme/app_colors.dart';
+import 'package:test/utils/color_utils.dart';
+import 'package:test/config/app_environment.dart';
+
+abstract final class AppTheme {
+  static Object build() => [AppColors, ColorUtils, AppEnvironment];
+}
+''',
+    );
+    await assertNoDiagnosticsInFile(file.path);
+  }
+
+  Future<void> test_domainPagesAndWidgetsInTheme_reportLint() async {
+    final content = '''
+import 'package:test/domain/models/order.dart';
+import 'package:test/pages/home/home_page.dart';
+import '../widgets/app_button.dart';
+
+abstract final class BadTheme {
+  static Object build() => [Order, HomePage, AppButton];
+}
+''';
+    final file = newFile(
+      '$testPackageLibPath/theme/bad_theme.dart',
+      content,
+    );
+
+    await assertDiagnosticsInFile(file.path, [
+      lint(
+        content.indexOf("'package:test/domain/models/order.dart'"),
+        "'package:test/domain/models/order.dart'".length,
+      ),
+      lint(
+        content.indexOf("'package:test/pages/home/home_page.dart'"),
+        "'package:test/pages/home/home_page.dart'".length,
+      ),
+      lint(
+        content.indexOf("'../widgets/app_button.dart'"),
+        "'../widgets/app_button.dart'".length,
+      ),
+    ]);
+  }
+}
