@@ -62,6 +62,7 @@ class BarRepositoryRemote implements BarRepository {
     };
   }
 
+  @override
   void dispose() => _barController.close();
 }
 ```

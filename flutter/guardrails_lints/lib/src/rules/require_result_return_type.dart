@@ -12,6 +12,10 @@ import '../utils/target_layer_path.dart';
 /// Enforces that public methods inside `services`, `repositories`, and
 /// `use_cases` folders return `Result<T>` (directly or wrapped in `Future`,
 /// `FutureOr`, or `Stream`).
+///
+/// Zero-argument instance cleanup methods named `dispose` returning `void`,
+/// `Future<void>`, or `FutureOr<void>` are exempted inside `repositories`
+/// (both `domain/repositories/` and `data/repositories/`).
 class RequireResultReturnType extends AnalysisRule {
   static const LintCode code = LintCode(
     'require_result_return_type',
@@ -21,10 +25,7 @@ class RequireResultReturnType extends AnalysisRule {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  static const Set<String> _ignoredObjectMethods = {
-    'toString',
-    'noSuchMethod',
-  };
+  static const Set<String> _ignoredObjectMethods = {'toString', 'noSuchMethod'};
 
   RequireResultReturnType()
     : super(
@@ -38,10 +39,7 @@ class RequireResultReturnType extends AnalysisRule {
   DiagnosticCode get diagnosticCode => code;
 
   @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
+  void registerNodeProcessors(RuleVisitorRegistry registry, RuleContext context) {
     if (!context.isInLibDir || context.isInTestDirectory) return;
 
     final visitor = _Visitor(this, context);
@@ -55,9 +53,7 @@ class RequireResultReturnType extends AnalysisRule {
     if (_isResultType(type)) return true;
 
     final isAsyncWrapper =
-        type.isDartAsyncFuture ||
-        type.isDartAsyncFutureOr ||
-        type.isDartAsyncStream;
+        type.isDartAsyncFuture || type.isDartAsyncFutureOr || type.isDartAsyncStream;
 
     if (isAsyncWrapper && type.typeArguments.length == 1) {
       return _isResultType(type.typeArguments.first);
@@ -74,18 +70,43 @@ class RequireResultReturnType extends AnalysisRule {
     final uriSegments = type.element.library.uri.pathSegments;
     return uriSegments.isNotEmpty && uriSegments.last == 'result.dart';
   }
+
+  static bool _isVoidOrFutureVoid(DartType type) {
+    if (type is VoidType) return true;
+    if (type is InterfaceType &&
+        type.nullabilitySuffix == NullabilitySuffix.none &&
+        (type.isDartAsyncFuture || type.isDartAsyncFutureOr) &&
+        type.typeArguments.length == 1 &&
+        type.typeArguments.first is VoidType) {
+      return true;
+    }
+    return false;
+  }
+
+  static bool _isRepositoryDisposeMethod(
+    MethodDeclaration node,
+    String unitPath,
+    DartType returnType,
+  ) {
+    if (node.name.lexeme != 'dispose') return false;
+    if (node.isStatic) return false;
+    if (node.parameters?.parameters.isNotEmpty ?? false) return false;
+    if (!isDomainRepositoryFile(unitPath) && !isDataRepositoryFile(unitPath)) {
+      return false;
+    }
+    return _isVoidOrFutureVoid(returnType);
+  }
 }
 
 class _Visitor extends SimpleAstVisitor<void> {
-  _Visitor(this.rule, this.context);
-
   final RequireResultReturnType rule;
   final RuleContext context;
 
+  _Visitor(this.rule, this.context);
+
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
-    final unitPath =
-        context.currentUnit?.file.path ?? context.definingUnit.file.path;
+    final unitPath = context.currentUnit?.file.path ?? context.definingUnit.file.path;
     if (!isTargetLayerFile(unitPath)) return;
 
     if (node.isGetter || node.isSetter || node.isOperator) return;
@@ -98,6 +119,10 @@ class _Visitor extends SimpleAstVisitor<void> {
 
     final returnType = node.declaredFragment?.element.returnType;
     if (returnType == null || returnType is InvalidType) return;
+
+    if (RequireResultReturnType._isRepositoryDisposeMethod(node, unitPath, returnType)) {
+      return;
+    }
 
     if (RequireResultReturnType._isValidResultReturnType(returnType)) return;
 

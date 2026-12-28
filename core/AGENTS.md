@@ -1,7 +1,7 @@
 # Cross-Layer Communication (Result Pattern)
 
 - **Always use the `Result` pattern for cross-layer communication** across architectural boundaries (data -> domain -> presentation/entry points).
-- Every method crossing these boundaries must return a `Result` type (`SuccessResult` / `ErrorResult` or the project's equivalent discriminated union/sealed type).
+- Every data/domain method crossing these boundaries must return a `Result` type (`SuccessResult` / `ErrorResult` or the project's equivalent discriminated union/sealed type), excluding lifecycle cleanup methods (`dispose`) and synchronous reactive getters (`current`, `stream`).
 - **Never use exceptions for control flow** across application layers. Do not `throw` or `raise` exceptions for business rules, validation failures, or expected runtime errors.
 
 # Naming Conventions

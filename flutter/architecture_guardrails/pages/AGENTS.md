@@ -54,8 +54,10 @@ class FooDetailsViewModel extends ChangeNotifier {
   }
 
   Future<bool> submitFoo() async {
-    final result = await _fooRepository.createFoo(Foo.fromBar(_bar, mode: _mode));
-    if (result case ErrorResult()) return false;
+    final createResult = await _fooRepository.createFoo(
+      Foo.fromBar(_bar, mode: _mode),
+    );
+    if (createResult case ErrorResult()) return false;
     await _barRepository.clear();
     notifyListeners();
     return true;

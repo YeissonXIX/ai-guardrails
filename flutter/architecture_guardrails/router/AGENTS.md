@@ -32,13 +32,16 @@ class AppRouter {
           GoRoute(
             path: AppRoutes.fooDetailsRoute,
             redirect: (context, routeState) => _requireAccess(dependencies),
-            builder: (context, routeState) => ChangeNotifierProvider(
-              create: (_) => FooDetailsViewModel(
-                dependencies.fooRepository,
-                fooId: routeState.pathParameters['fooId']!,
-              ),
-              child: const FooDetailsPage(),
-            ),
+            builder: (context, routeState) {
+              final fooId = routeState.pathParameters['fooId'] ?? '';
+              return ChangeNotifierProvider(
+                create: (_) => FooDetailsViewModel(
+                  dependencies.fooRepository,
+                  dependencies.barRepository,
+                )..loadFoo(fooId),
+                child: const FooDetailsPage(),
+              );
+            },
           ),
         ],
       ),

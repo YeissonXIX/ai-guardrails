@@ -23,10 +23,7 @@ class RequireTryCatchInServices extends AnalysisRule {
     severity: DiagnosticSeverity.WARNING,
   );
 
-  static const Set<String> _ignoredObjectMethods = {
-    'toString',
-    'noSuchMethod',
-  };
+  static const Set<String> _ignoredObjectMethods = {'toString', 'noSuchMethod'};
 
   RequireTryCatchInServices()
     : super(
@@ -41,10 +38,7 @@ class RequireTryCatchInServices extends AnalysisRule {
   DiagnosticCode get diagnosticCode => code;
 
   @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
+  void registerNodeProcessors(RuleVisitorRegistry registry, RuleContext context) {
     if (!context.isInLibDir || context.isInTestDirectory) return;
 
     final visitor = _Visitor(this, context);
@@ -60,8 +54,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
-    final unitPath =
-        context.currentUnit?.file.path ?? context.definingUnit.file.path;
+    final unitPath = context.currentUnit?.file.path ?? context.definingUnit.file.path;
     final inService = isServiceFile(unitPath);
     final inRepoOrUseCase = isRepositoryOrUseCaseFile(unitPath);
     if (!inService && !inRepoOrUseCase) return;
@@ -83,15 +76,14 @@ class _Visitor extends SimpleAstVisitor<void> {
           node.name,
           arguments: [
             "Public method '$methodName' in a service must wrap its body in a 'try/catch' block so it always returns a 'Result'.",
-            "Use a block body with 'try { ... } on Exception catch (e) { return Result.error(e); }'.",
+            "Use a block body with 'try { ... } on Exception catch (exception) { return ErrorResult(exception); }'.",
           ],
         );
         return;
       }
 
       final hasTryCatch = body.block.statements.any(
-        (statement) =>
-            statement is TryStatement && statement.catchClauses.isNotEmpty,
+        (statement) => statement is TryStatement && statement.catchClauses.isNotEmpty,
       );
 
       if (!hasTryCatch) {
@@ -99,27 +91,19 @@ class _Visitor extends SimpleAstVisitor<void> {
           node.name,
           arguments: [
             "Public method '$methodName' in a service must wrap its body in a 'try/catch' block so it always returns a 'Result'.",
-            "Wrap the implementation in 'try { ... } on Exception catch (e) { return Result.error(e); }'.",
+            "Wrap the implementation in 'try { ... } on Exception catch (exception) { return ErrorResult(exception); }'.",
           ],
         );
         return;
       }
 
-      final escapeChecker = _EscapingErrorVisitor(
-        rule,
-        methodName,
-        checkUnguardedAwait: true,
-      );
+      final escapeChecker = _EscapingErrorVisitor(rule, methodName, checkUnguardedAwait: true);
       body.block.accept(escapeChecker);
       return;
     }
 
     // In repositories and use_cases, only disallow throw/rethrow for control flow.
-    final escapeChecker = _EscapingErrorVisitor(
-      rule,
-      methodName,
-      checkUnguardedAwait: false,
-    );
+    final escapeChecker = _EscapingErrorVisitor(rule, methodName, checkUnguardedAwait: false);
     body.accept(escapeChecker);
   }
 }
@@ -130,11 +114,7 @@ class _EscapingErrorVisitor extends RecursiveAstVisitor<void> {
   final bool checkUnguardedAwait;
   int _tryBodyDepth = 0;
 
-  _EscapingErrorVisitor(
-    this.rule,
-    this.methodName, {
-    required this.checkUnguardedAwait,
-  });
+  _EscapingErrorVisitor(this.rule, this.methodName, {required this.checkUnguardedAwait});
 
   @override
   void visitFunctionExpression(FunctionExpression node) {
@@ -167,8 +147,8 @@ class _EscapingErrorVisitor extends RecursiveAstVisitor<void> {
     rule.reportAtNode(
       node,
       arguments: [
-        "Do not use 'rethrow' in method '$methodName'; return 'Result.error(...)' instead.",
-        "Return 'Result.error(...)' instead of rethrowing the exception.",
+        "Do not use 'rethrow' in method '$methodName'; return 'ErrorResult(...)' instead.",
+        "Return 'ErrorResult(...)' instead of rethrowing the exception.",
       ],
     );
   }
@@ -179,8 +159,8 @@ class _EscapingErrorVisitor extends RecursiveAstVisitor<void> {
       rule.reportAtNode(
         node,
         arguments: [
-          "Do not throw uncaught exceptions from method '$methodName'; return 'Result.error(...)' instead.",
-          "Return 'Result.error(...)' instead of throwing outside a 'try/catch' block.",
+          "Do not throw uncaught exceptions from method '$methodName'; return 'ErrorResult(...)' instead.",
+          "Return 'ErrorResult(...)' instead of throwing outside a 'try/catch' block.",
         ],
       );
     }
@@ -194,7 +174,7 @@ class _EscapingErrorVisitor extends RecursiveAstVisitor<void> {
         node,
         arguments: [
           "Unguarded 'await' outside 'try/catch' in service method '$methodName'.",
-          "Move this 'await' expression inside a 'try/catch' block so errors are converted to 'Result.error(...)'.",
+          "Move this 'await' expression inside a 'try/catch' block so errors are converted to 'ErrorResult(...)'.",
         ],
       );
     }

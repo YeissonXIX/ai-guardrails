@@ -1,8 +1,8 @@
 ## Domain Models (`domain/models/`)
 
-Pure, immutable Dart entities and enhanced enums. Follows `core/architecture/AGENTS.md`.
+Pure, immutable Dart entities and enhanced enums. Follows `core/AGENTS.md` and `core/architecture/AGENTS.md`.
 
-- Use `final` fields + `const` constructors; use `values.asNameMap()[rawValue]` for `tryParse` on domain enums.
+- Use `final` fields and `const` generative constructors (no `fromJson`/`toJson`); when normalizing mutually exclusive or derived inputs (e.g., `Foo.fromBar(...)`), use a `factory` constructor so generative constructors stay `const`. Use `values.asNameMap()[rawValue]` for `tryParse` on domain enums.
 
 ```dart
 class Foo {
