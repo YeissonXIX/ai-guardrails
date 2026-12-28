@@ -1,0 +1,912 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+readonly GUARD_CLI_VERSION="1.0.0"
+readonly DEFAULT_REPO="YeissonXIX/ai-guardrails"
+readonly GUARD_REPO="${GUARD_REPO:-$DEFAULT_REPO}"
+readonly LOCK_FILE=".agents/.guardrails.lock"
+readonly ROOT_AGENTS_FILE="AGENTS.md"
+readonly ANALYSIS_OPTIONS_FILE="analysis_options.yaml"
+
+_GUARD_TMP_DIR=""
+cleanup_tmp() {
+  if [[ -n "${_GUARD_TMP_DIR:-}" && -d "$_GUARD_TMP_DIR" ]]; then
+    rm -rf "$_GUARD_TMP_DIR"
+  fi
+}
+trap cleanup_tmp EXIT
+
+usage() {
+  cat <<'EOF'
+guard - Install and update AI guardrails (AGENTS.md + linter config) in any project.
+
+Usage:
+  guard install [--flutter | --<framework>] [--ref <tag>]
+  guard update  [--ref <tag>] [--force]
+  guard help | --help | --version
+
+Commands:
+  install   Install core/ into .agents/core/, update AGENTS.md pointer block,
+            and (with --flutter or another framework) install layer AGENTS.md files
+            and configure linter plugins.
+  update    Update installed guardrails to the latest SemVer tag (or --ref <tag>),
+            preserving previously selected frameworks from .agents/.guardrails.lock.
+
+Options:
+  --flutter        Install Flutter layer AGENTS.md into lib/ and configure
+                   flutter_guardrails_lints in analysis_options.yaml.
+  --<framework>    Install another framework's architecture_guardrails/ if present
+                   in the repository (e.g. --react -> src/).
+  --ref <ref>      Pin a specific tag or branch instead of the latest SemVer tag.
+  --force          (update) Re-apply files even if already on the target version.
+  -h, --help       Show this help message.
+  -v, --version    Show CLI version.
+
+Environment:
+  GUARD_REPO        Override GitHub repo (default: YeissonXIX/ai-guardrails).
+  GUARD_SOURCE_DIR  Use a local ai-guardrails checkout instead of downloading.
+EOF
+}
+
+die() {
+  printf 'guard: error: %s\n' "$*" >&2
+  exit 1
+}
+
+info() {
+  printf 'guard: %s\n' "$*"
+}
+
+require_cmd() {
+  command -v "$1" >/dev/null 2>&1 || die "Required command '$1' not found in PATH."
+}
+
+resolve_latest_tag() {
+  local repo_url="https://github.com/${GUARD_REPO}.git"
+  local raw_tags
+  if ! raw_tags="$(git ls-remote --tags --refs "$repo_url" 2>/dev/null)"; then
+    die "Failed to query tags from ${repo_url}. Check network connectivity or pass --ref <tag>."
+  fi
+
+  local latest
+  latest="$(python3 - "$raw_tags" <<'PY'
+import re, sys
+
+raw = sys.argv[1]
+semver_re = re.compile(
+    r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$"
+)
+stable = []
+prerelease = []
+
+def prerelease_key(pre: str):
+    parts = []
+    for ident in pre.split("."):
+        if ident.isdigit():
+            parts.append((0, int(ident)))
+        else:
+            parts.append((1, ident))
+    return tuple(parts)
+
+for line in raw.splitlines():
+    parts = line.split("\t")
+    if len(parts) != 2:
+        continue
+    ref = parts[1]
+    if not ref.startswith("refs/tags/"):
+        continue
+    tag = ref[len("refs/tags/"):]
+    match = semver_re.match(tag)
+    if not match:
+        continue
+    core_key = (int(match.group(1)), int(match.group(2)), int(match.group(3)))
+    if match.group(4) is None:
+        stable.append((core_key, tag))
+    else:
+        prerelease.append((core_key, prerelease_key(match.group(4)), tag))
+
+if stable:
+    stable.sort(key=lambda item: item[0])
+    print(stable[-1][1])
+elif prerelease:
+    prerelease.sort(key=lambda item: (item[0], item[1]))
+    print(prerelease[-1][2])
+PY
+)"
+
+  if [[ -z "$latest" ]]; then
+    die "No SemVer tags found in ${repo_url}. Pass --ref <branch-or-tag> explicitly."
+  fi
+  printf '%s\n' "$latest"
+}
+
+download_source() {
+  local ref="$1"
+  local dest_dir="$2"
+
+  if [[ -n "${GUARD_SOURCE_DIR:-}" ]]; then
+    [[ -d "$GUARD_SOURCE_DIR" ]] || die "GUARD_SOURCE_DIR does not exist: ${GUARD_SOURCE_DIR}"
+    printf '%s\n' "$GUARD_SOURCE_DIR"
+    return 0
+  fi
+
+  local archive_file="${dest_dir}/archive.tar.gz"
+  local extract_dir="${dest_dir}/extracted"
+  mkdir -p "$extract_dir"
+
+  local tag_url="https://github.com/${GUARD_REPO}/archive/refs/tags/${ref}.tar.gz"
+  local head_url="https://github.com/${GUARD_REPO}/archive/refs/heads/${ref}.tar.gz"
+
+  if ! curl -fsSL "$tag_url" -o "$archive_file" 2>/dev/null; then
+    if ! curl -fsSL "$head_url" -o "$archive_file" 2>/dev/null; then
+      die "Failed to download ref '${ref}' from https://github.com/${GUARD_REPO}."
+    fi
+  fi
+
+  tar -xzf "$archive_file" -C "$extract_dir"
+
+  local top_dir=""
+  local entry
+  for entry in "$extract_dir"/*; do
+    if [[ -d "$entry" ]]; then
+      top_dir="$entry"
+      break
+    fi
+  done
+
+  [[ -n "$top_dir" && -d "$top_dir" ]] || die "Downloaded archive for '${ref}' was empty or invalid."
+  printf '%s\n' "$top_dir"
+}
+
+preflight_validate_lock() {
+  local mode="$1"
+  local force="$2"
+  local target_ref="$3"
+  shift 3
+  local frameworks=("$@")
+
+  python3 - "$mode" "$LOCK_FILE" "$GUARD_REPO" "$target_ref" "$force" ${frameworks[@]+"${frameworks[@]}"} <<'PY'
+from __future__ import annotations
+
+import json
+import os
+import posixpath
+import sys
+from pathlib import Path
+
+mode = sys.argv[1]
+lock_path = Path(sys.argv[2])
+repo = sys.argv[3]
+target_ref = sys.argv[4]
+force = sys.argv[5] == "1"
+req_frameworks = sys.argv[6:]
+
+def die(msg: str) -> None:
+    print(f"guard: error: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+if not lock_path.exists():
+    if mode == "update":
+        die(f"No {lock_path} found in this project. Run 'guard install' first.")
+    sys.exit(0)
+
+try:
+    data = json.loads(lock_path.read_text(encoding="utf-8"))
+except Exception as exc:
+    die(f"Failed to parse {lock_path}: {exc}")
+
+if not isinstance(data, dict):
+    die(f"Invalid {lock_path}: expected a JSON object.")
+
+existing_fw = data.get("frameworks", [])
+managed_files = data.get("managed_files", [])
+if not isinstance(existing_fw, list) or not all(isinstance(x, str) for x in existing_fw):
+    die(f"Invalid {lock_path}: 'frameworks' must be a list of strings.")
+if not isinstance(managed_files, list) or not all(isinstance(x, str) for x in managed_files):
+    die(f"Invalid {lock_path}: 'managed_files' must be a list of strings.")
+
+for rel in managed_files:
+    if not rel or os.path.isabs(rel):
+        die(f"Unsafe path in {lock_path}: {rel!r}")
+    norm = posixpath.normpath(rel.replace("\\", "/"))
+    if norm in ("", ".") or norm == ".." or norm.startswith("../"):
+        die(f"Path escapes project root in {lock_path}: {rel!r}")
+
+if mode == "update" and not force and target_ref:
+    merged_fw = list(existing_fw)
+    for fw in req_frameworks:
+        if fw not in merged_fw:
+            merged_fw.append(fw)
+    if (
+        data.get("ref") == target_ref
+        and data.get("repo") == repo
+        and existing_fw == merged_fw
+    ):
+        print("UP_TO_DATE")
+PY
+}
+
+run_apply() {
+  local mode="$1"
+  local source_dir="$2"
+  local ref="$3"
+  local force="$4"
+  shift 4
+  local frameworks=("$@")
+
+  python3 - "$mode" "$source_dir" "$GUARD_REPO" "$ref" "$force" "$LOCK_FILE" "$ROOT_AGENTS_FILE" "$ANALYSIS_OPTIONS_FILE" ${frameworks[@]+"${frameworks[@]}"} <<'PY'
+from __future__ import annotations
+
+import json
+import os
+import posixpath
+import re
+import shutil
+import sys
+from pathlib import Path
+
+mode = sys.argv[1]
+source_dir = Path(sys.argv[2]).resolve()
+repo = sys.argv[3]
+ref = sys.argv[4]
+force = sys.argv[5] == "1"
+lock_path = Path(sys.argv[6])
+root_agents_path = Path(sys.argv[7])
+analysis_options_path = Path(sys.argv[8])
+requested_frameworks = sys.argv[9:]
+
+cwd = Path.cwd().resolve()
+
+def die(msg: str) -> None:
+    print(f"guard: error: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+def normalize_rel_path(rel: str) -> str:
+    if not rel or os.path.isabs(rel):
+        die(f"Unsafe path in lockfile: {rel!r}")
+    norm = posixpath.normpath(rel.replace("\\", "/"))
+    if norm in ("", ".") or norm == ".." or norm.startswith("../"):
+        die(f"Path escapes project root: {rel!r}")
+    return norm
+
+def safe_leaf_path(rel: str) -> tuple[str, Path]:
+    """Validate relative path without dereferencing the leaf symlink."""
+    norm = normalize_rel_path(rel)
+    leaf = cwd / norm
+    # Verify no ancestor directory is a broken symlink or escapes cwd.
+    probe = leaf.parent
+    while probe != cwd:
+        if probe.is_symlink():
+            if not probe.exists():
+                die(f"Parent directory is a broken symlink: {probe.relative_to(cwd).as_posix()!r}")
+            try:
+                probe.resolve().relative_to(cwd)
+            except ValueError:
+                die(f"Parent directory escapes project root via symlink: {rel!r}")
+        probe = probe.parent
+    return norm, leaf
+
+def detect_newline(raw_text: str) -> str:
+    return "\r\n" if "\r\n" in raw_text else "\n"
+
+def read_raw_text(path: Path) -> str:
+    with path.open("r", encoding="utf-8", newline="") as handle:
+        return handle.read()
+
+def write_raw_text(path: Path, text: str) -> None:
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        handle.write(text)
+
+# 1. Read & validate existing lockfile upfront (before any mutation).
+old_lock = None
+old_managed_norm: list[tuple[str, Path]] = []
+if lock_path.exists():
+    try:
+        old_lock = json.loads(lock_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        die(f"Failed to parse {lock_path}: {exc}")
+    if not isinstance(old_lock, dict):
+        die(f"Invalid {lock_path}: expected a JSON object.")
+    raw_old_fw = old_lock.get("frameworks", [])
+    raw_old_files = old_lock.get("managed_files", [])
+    if not isinstance(raw_old_fw, list) or not all(isinstance(x, str) for x in raw_old_fw):
+        die(f"Invalid {lock_path}: 'frameworks' must be a list of strings.")
+    if not isinstance(raw_old_files, list) or not all(isinstance(x, str) for x in raw_old_files):
+        die(f"Invalid {lock_path}: 'managed_files' must be a list of strings.")
+    for old_rel in raw_old_files:
+        old_managed_norm.append(safe_leaf_path(old_rel))
+
+if mode == "update":
+    if old_lock is None:
+        die(f"No {lock_path} found in this project. Run 'guard install' first.")
+    frameworks = list(old_lock.get("frameworks", []))
+    for fw in requested_frameworks:
+        if fw not in frameworks:
+            frameworks.append(fw)
+    if (
+        not force
+        and old_lock.get("ref") == ref
+        and old_lock.get("repo") == repo
+        and old_lock.get("frameworks", []) == frameworks
+    ):
+        print(f"guard: already up to date ({ref}). Use --force to re-apply.")
+        sys.exit(0)
+else:
+    frameworks = []
+    for fw in requested_frameworks:
+        if fw not in frameworks:
+            frameworks.append(fw)
+
+# 2. Validate requested frameworks & source layout upfront.
+available_frameworks = sorted(
+    entry.name
+    for entry in source_dir.iterdir()
+    if entry.is_dir() and (entry / "architecture_guardrails").is_dir()
+)
+
+for fw in frameworks:
+    if not (source_dir / fw / "architecture_guardrails").is_dir():
+        avail_str = ", ".join(available_frameworks) if available_frameworks else "(none)"
+        die(
+            f"Unknown framework '--{fw}' in ref '{ref}'. "
+            f"Available frameworks: {avail_str}"
+        )
+
+core_src = source_dir / "core"
+if not core_src.is_dir():
+    die(f"Source ref '{ref}' is missing the 'core/' directory.")
+
+# 3. Collect and validate all destination file paths upfront.
+file_pairs: list[tuple[Path, str, Path]] = []
+
+for src_file in sorted(core_src.rglob("*.md")):
+    rel = src_file.relative_to(core_src).as_posix()
+    norm, dest_path = safe_leaf_path(f".agents/core/{rel}")
+    file_pairs.append((src_file, norm, dest_path))
+
+framework_target_dirs = {
+    "flutter": "lib",
+}
+
+for fw in frameworks:
+    fw_src = source_dir / fw / "architecture_guardrails"
+    target_root = framework_target_dirs.get(fw, "src")
+    for src_file in sorted(fw_src.rglob("*.md")):
+        rel = src_file.relative_to(fw_src).as_posix()
+        norm, dest_path = safe_leaf_path(f"{target_root}/{rel}")
+        file_pairs.append((src_file, norm, dest_path))
+
+new_managed_files = [norm for _, norm, _ in file_pairs]
+new_managed_set = set(new_managed_files)
+
+# 4. Prepare root AGENTS.md content in memory (validates markers before writing anything).
+START_MARKER = "<!-- guard:start -->"
+END_MARKER = "<!-- guard:end -->"
+
+core_files = [p for p in new_managed_files if p.startswith(".agents/core/")]
+block_lines = [
+    START_MARKER,
+    f"## AI Guardrails (`{ref}`)",
+    "",
+    "Before writing or modifying code, read the universal rules in `.agents/core/`:",
+]
+for cf in core_files:
+    block_lines.append(f"- `{cf}`")
+
+if "flutter" in frameworks:
+    block_lines.extend([
+        "",
+        "When working inside a Flutter layer under `lib/`, also read that folder's local `AGENTS.md`",
+        "(e.g. `lib/pages/AGENTS.md`, `lib/widgets/AGENTS.md`, `lib/domain/*/AGENTS.md`,",
+        "`lib/data/*/AGENTS.md`, `lib/router/AGENTS.md`, `lib/theme/AGENTS.md`, `lib/config/AGENTS.md`, `lib/utils/AGENTS.md`).",
+        "Run `dart analyze --fatal-warnings` after edits to verify all `flutter_guardrails_lints` rules pass.",
+    ])
+
+for fw in frameworks:
+    if fw == "flutter":
+        continue
+    target_root = framework_target_dirs.get(fw, "src")
+    block_lines.extend([
+        "",
+        f"When working inside a `{fw}` layer under `{target_root}/`, also read that folder's local `AGENTS.md`.",
+    ])
+
+block_lines.append(END_MARKER)
+
+if root_agents_path.exists():
+    existing_agents = read_raw_text(root_agents_path)
+    agents_nl = detect_newline(existing_agents)
+    start_count = existing_agents.count(START_MARKER)
+    end_count = existing_agents.count(END_MARKER)
+
+    if start_count > 1 or end_count > 1:
+        die(
+            f"Malformed {root_agents_path}: duplicate '{START_MARKER}' or '{END_MARKER}' markers found."
+        )
+    if start_count != end_count:
+        die(
+            f"Malformed {root_agents_path}: mismatched '{START_MARKER}' and '{END_MARKER}' markers."
+        )
+
+    managed_block = agents_nl.join(block_lines) + agents_nl
+    if start_count == 1:
+        start_idx = existing_agents.find(START_MARKER)
+        end_idx = existing_agents.find(END_MARKER)
+        if end_idx < start_idx:
+            die(
+                f"Malformed {root_agents_path}: '{END_MARKER}' appears before '{START_MARKER}'."
+            )
+        end_after = end_idx + len(END_MARKER)
+        trailing_match = re.match(r"[ \t]*(?:\r\n|\n)?", existing_agents[end_after:])
+        if trailing_match:
+            end_after += trailing_match.end()
+        updated_agents = existing_agents[:start_idx] + managed_block + existing_agents[end_after:]
+    else:
+        if not existing_agents:
+            sep = ""
+        elif existing_agents.endswith(agents_nl * 2):
+            sep = ""
+        elif existing_agents.endswith(agents_nl):
+            sep = agents_nl
+        else:
+            sep = agents_nl * 2
+        updated_agents = existing_agents + sep + managed_block
+else:
+    updated_agents = "\n".join(block_lines) + "\n"
+
+# 5. Prepare analysis_options.yaml content in memory (validates YAML structure before writing anything).
+def prepare_analysis_options(path: Path, repo_slug: str, target_ref: str) -> tuple[str, str]:
+    plugin_name = "flutter_guardrails_lints"
+    repo_url = f"https://github.com/{repo_slug}.git"
+    plugin_path = "flutter/guardrails_lints"
+
+    def make_plugin_block(plugin_indent: int = 2, sub_indent: int | None = None) -> list[str]:
+        if sub_indent is None:
+            sub_indent = plugin_indent + 2
+        step = max(2, sub_indent - plugin_indent)
+        key_indent = sub_indent + step
+        return [
+            f"{' ' * plugin_indent}{plugin_name}:",
+            f"{' ' * sub_indent}git:",
+            f"{' ' * key_indent}url: {repo_url}",
+            f"{' ' * key_indent}path: {plugin_path}",
+            f"{' ' * key_indent}ref: {target_ref}",
+        ]
+
+    if not path.exists():
+        content = "\n".join(["plugins:"] + make_plugin_block(2)) + "\n"
+        return content, "created"
+
+    raw_content = read_raw_text(path)
+    nl = detect_newline(raw_content)
+    lines = raw_content.splitlines()
+
+    def line_indent(line: str) -> int:
+        return len(line) - len(line.lstrip(" "))
+
+    def is_blank(line: str) -> bool:
+        return line.strip() == ""
+
+    def is_comment(line: str) -> bool:
+        return line.lstrip(" ").startswith("#")
+
+    def is_blank_or_comment(line: str) -> bool:
+        return is_blank(line) or is_comment(line)
+
+    def strip_inline_comment(val: str) -> tuple[str, str]:
+        """Split a YAML scalar/flow tail into (value, trailing_comment)."""
+        in_single = False
+        in_double = False
+        for i, ch in enumerate(val):
+            if ch == "'" and not in_double:
+                in_single = not in_single
+            elif ch == '"' and not in_single:
+                in_double = not in_double
+            elif ch == "#" and not in_single and not in_double and (i == 0 or val[i - 1].isspace()):
+                return val[:i].strip(), val[i:].rstrip()
+        return val.strip(), ""
+
+    def content_end_before_trailing_trivia(start_idx: int, end_idx: int) -> int:
+        """Back up from end_idx past blank lines and comments that precede the next sibling/section."""
+        idx = end_idx
+        while idx > start_idx + 1 and is_blank_or_comment(lines[idx - 1]):
+            idx -= 1
+        return idx
+
+    def advance_flow_block(start_idx: int, limit_idx: int) -> int:
+        """If lines[start_idx] opens an unclosed '{', advance past the line closing it."""
+        val_part = lines[start_idx].split(":", 1)[1] if ":" in lines[start_idx] else lines[start_idx]
+        code_part, _ = strip_inline_comment(val_part)
+        if "{" not in code_part:
+            return start_idx + 1
+        depth = 0
+        idx = start_idx
+        while idx < limit_idx:
+            segment = lines[idx]
+            if idx == start_idx and ":" in segment:
+                segment = segment.split(":", 1)[1]
+            part, _ = strip_inline_comment(segment)
+            in_s = False
+            in_d = False
+            for ch in part:
+                if ch == "'" and not in_d:
+                    in_s = not in_s
+                elif ch == '"' and not in_s:
+                    in_d = not in_d
+                elif not in_s and not in_d:
+                    if ch == "{":
+                        depth += 1
+                    elif ch == "}":
+                        depth -= 1
+            idx += 1
+            if depth <= 0:
+                return idx
+        die(f"Malformed {path}: unclosed '{{' starting at line {start_idx + 1}.")
+        return idx
+
+    # Locate top-level `plugins:` key.
+    plugins_idx = None
+    plugins_inline_val = ""
+    plugins_inline_comment = ""
+    for idx, line in enumerate(lines):
+        if is_blank_or_comment(line):
+            continue
+        if line_indent(line) == 0:
+            m = re.match(r"^plugins\s*:(.*)$", line)
+            if m:
+                plugins_idx = idx
+                plugins_inline_val, plugins_inline_comment = strip_inline_comment(m.group(1))
+                break
+
+    if plugins_idx is None:
+        new_lines = list(lines)
+        if new_lines and new_lines[-1].strip() != "":
+            new_lines.append("")
+        new_lines.append("plugins:")
+        new_lines.extend(make_plugin_block(2))
+        return nl.join(new_lines) + nl, "added plugins block"
+
+    # Reject non-empty inline flow map on `plugins:` rather than emitting invalid YAML.
+    if plugins_inline_val not in ("", "{}", "null", "~"):
+        die(
+            f"Cannot safely update inline 'plugins: {plugins_inline_val}' in {path}. "
+            "Expand 'plugins:' to multi-line YAML and re-run."
+        )
+
+    # Find the end of the top-level `plugins:` block.
+    plugins_end = len(lines)
+    for idx in range(plugins_idx + 1, len(lines)):
+        if is_blank_or_comment(lines[idx]):
+            continue
+        if line_indent(lines[idx]) == 0:
+            plugins_end = idx
+            break
+
+    if plugins_inline_val in ("{}", "null", "~"):
+        header = f"plugins: {plugins_inline_comment}" if plugins_inline_comment else "plugins:"
+        lines[plugins_idx] = header
+        insert_at = plugins_idx + 1
+        lines[insert_at:insert_at] = make_plugin_block(2)
+        return nl.join(lines) + nl, "updated plugins block"
+
+    # Search for existing `flutter_guardrails_lints:` as a direct child of `plugins:`.
+    plugin_idx = None
+    plugin_indent = 2
+    first_child_indent = None
+    plugin_inline_val = ""
+    for idx in range(plugins_idx + 1, plugins_end):
+        if is_blank_or_comment(lines[idx]):
+            continue
+        ind = line_indent(lines[idx])
+        if first_child_indent is None:
+            first_child_indent = ind
+        if ind == first_child_indent:
+            m = re.match(rf"^\s*{re.escape(plugin_name)}\s*:(.*)$", lines[idx])
+            if m:
+                plugin_idx = idx
+                plugin_indent = ind
+                plugin_inline_val, _ = strip_inline_comment(m.group(1))
+                break
+
+    if plugin_idx is None:
+        insert_indent = first_child_indent if first_child_indent is not None else 2
+        insert_at = content_end_before_trailing_trivia(plugins_idx, plugins_end)
+        lines[insert_at:insert_at] = make_plugin_block(insert_indent)
+        return nl.join(lines) + nl, "added plugin entry"
+
+    # Handle inline or multi-line flow map on `flutter_guardrails_lints: { ... }`.
+    if plugin_inline_val.startswith("{"):
+        plugin_end = advance_flow_block(plugin_idx, plugins_end)
+        flow_text = "\n".join(lines[plugin_idx:plugin_end])
+        if re.search(r"\bdiagnostics\s*:", flow_text):
+            die(
+                f"Cannot safely update inline flow map for '{plugin_name}' in {path} "
+                "without risking your 'diagnostics' settings. Expand it to multi-line YAML and re-run."
+            )
+        lines[plugin_idx:plugin_end] = make_plugin_block(plugin_indent)
+        return nl.join(lines) + nl, f"updated plugin to git ref {target_ref}"
+
+    # Find span of `flutter_guardrails_lints:` entry.
+    plugin_end = plugins_end
+    for idx in range(plugin_idx + 1, plugins_end):
+        if is_blank_or_comment(lines[idx]):
+            continue
+        if line_indent(lines[idx]) <= plugin_indent:
+            plugin_end = idx
+            break
+
+    # Detect direct child indentation under `flutter_guardrails_lints:`.
+    sub_indent = None
+    git_idx = None
+    for idx in range(plugin_idx + 1, plugin_end):
+        if is_blank_or_comment(lines[idx]):
+            continue
+        ind = line_indent(lines[idx])
+        if sub_indent is None:
+            sub_indent = ind
+        if ind == sub_indent and re.match(r"^\s*git\s*:", lines[idx]):
+            git_idx = idx
+            break
+
+    if sub_indent is None:
+        sub_indent = plugin_indent + 2
+    indent_step = max(2, sub_indent - plugin_indent)
+
+    if git_idx is not None:
+        git_tail, _ = strip_inline_comment(lines[git_idx].split(":", 1)[1])
+        if git_tail.startswith("{"):
+            trim_end = advance_flow_block(git_idx, plugin_end)
+        else:
+            git_end = plugin_end
+            for idx in range(git_idx + 1, plugin_end):
+                if is_blank_or_comment(lines[idx]):
+                    continue
+                if line_indent(lines[idx]) <= sub_indent:
+                    git_end = idx
+                    break
+            trim_end = content_end_before_trailing_trivia(git_idx, git_end)
+
+        key_indent = sub_indent + indent_step
+        new_git_block = [
+            f"{' ' * sub_indent}git:",
+            f"{' ' * key_indent}url: {repo_url}",
+            f"{' ' * key_indent}path: {plugin_path}",
+            f"{' ' * key_indent}ref: {target_ref}",
+        ]
+        lines[git_idx:trim_end] = new_git_block
+        return nl.join(lines) + nl, f"updated ref to {target_ref}"
+
+    # Existing entry had no `git:` child (e.g. `path:`, `hosted:`, `version:`, scalar, or flow map).
+    # Walk ONLY direct children at `sub_indent` so grandchildren (e.g. under `hosted:`) never leak.
+    source_keys = {"path", "version", "hosted", "git"}
+    preserved_siblings: list[str] = []
+    pending_comments: list[str] = []
+
+    idx = plugin_idx + 1
+    while idx < plugin_end:
+        line = lines[idx]
+        if is_blank_or_comment(line):
+            pending_comments.append(line)
+            idx += 1
+            continue
+        ind = line_indent(line)
+        if ind == sub_indent:
+            key_match = re.match(r"^\s*([A-Za-z0-9_-]+)\s*:(.*)$", line)
+            key_name = key_match.group(1) if key_match else ""
+            val_tail = strip_inline_comment(key_match.group(2))[0] if key_match else ""
+            if val_tail.startswith("{"):
+                block_end = advance_flow_block(idx, plugin_end)
+            else:
+                block_end = plugin_end
+                for j in range(idx + 1, plugin_end):
+                    if not is_blank_or_comment(lines[j]) and line_indent(lines[j]) <= sub_indent:
+                        block_end = j
+                        break
+                block_end = content_end_before_trailing_trivia(idx, block_end)
+
+            if key_name not in source_keys:
+                # Keep any comments directly preceding this preserved sibling (strip leading blank lines).
+                while pending_comments and is_blank(pending_comments[0]):
+                    pending_comments.pop(0)
+                preserved_siblings.extend(pending_comments)
+                preserved_siblings.extend(lines[idx:block_end])
+            pending_comments = []
+            idx = block_end
+            continue
+        idx += 1
+
+    trim_end = content_end_before_trailing_trivia(plugin_idx, plugin_end)
+    replacement = make_plugin_block(plugin_indent, sub_indent) + preserved_siblings
+    lines[plugin_idx:trim_end] = replacement
+    return nl.join(lines) + nl, f"updated plugin to git ref {target_ref}"
+
+updated_analysis_options = None
+analysis_status = None
+if "flutter" in frameworks:
+    updated_analysis_options, analysis_status = prepare_analysis_options(
+        analysis_options_path, repo, ref
+    )
+
+# 6. All validations passed — now mutate the filesystem cleanly.
+for src_file, norm, dest_path in file_pairs:
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    if dest_path.is_symlink():
+        dest_path.unlink()
+    shutil.copyfile(src_file, dest_path)
+
+# Remove stale files from previous lockfile (only files managed by guard, never following symlinks).
+removed_files: list[str] = []
+agents_root = (cwd / ".agents").resolve()
+for old_norm, old_path in old_managed_norm:
+    if old_norm in new_managed_set:
+        continue
+    if old_path.is_symlink() or old_path.is_file():
+        old_path.unlink()
+        removed_files.append(old_norm)
+        # Clean empty directories inside .agents/ only.
+        parent = old_path.parent
+        while parent != agents_root and parent != cwd:
+            try:
+                parent.resolve().relative_to(agents_root)
+            except ValueError:
+                break
+            if any(parent.iterdir()):
+                break
+            parent.rmdir()
+            parent = parent.parent
+
+if root_agents_path.is_symlink():
+    root_agents_path.unlink()
+write_raw_text(root_agents_path, updated_agents)
+
+if updated_analysis_options is not None:
+    if analysis_options_path.is_symlink():
+        analysis_options_path.unlink()
+    write_raw_text(analysis_options_path, updated_analysis_options)
+
+# Write lockfile.
+lock_path.parent.mkdir(parents=True, exist_ok=True)
+lock_data = {
+    "repo": repo,
+    "ref": ref,
+    "frameworks": frameworks,
+    "managed_files": new_managed_files,
+}
+lock_path.write_text(json.dumps(lock_data, indent=2) + "\n", encoding="utf-8")
+
+# Print concise summary.
+action = "Updated" if mode == "update" else "Installed"
+fw_label = ", ".join(frameworks) if frameworks else "core only"
+print(f"guard: {action} {repo}@{ref} ({fw_label})")
+print(f"guard: wrote {len(new_managed_files)} AGENTS.md file(s) and updated {root_agents_path}")
+if removed_files:
+    print(f"guard: removed {len(removed_files)} obsolete file(s): {', '.join(removed_files)}")
+if analysis_status:
+    print(f"guard: {analysis_options_path} ({analysis_status})")
+elif (
+    old_lock is not None
+    and "flutter" in old_lock.get("frameworks", [])
+    and "flutter" not in frameworks
+    and analysis_options_path.exists()
+):
+    print(
+        f"guard: note: '--flutter' was removed; remove 'flutter_guardrails_lints' "
+        f"from {analysis_options_path} manually if no longer needed."
+    )
+print(f"guard: lockfile saved to {lock_path}")
+PY
+}
+
+main() {
+  if [[ $# -eq 0 ]]; then
+    usage
+    exit 1
+  fi
+
+  local command="$1"
+  shift
+
+  case "$command" in
+    -h|--help|help)
+      usage
+      exit 0
+      ;;
+    -v|--version)
+      printf 'guard %s\n' "$GUARD_CLI_VERSION"
+      exit 0
+      ;;
+    install|update)
+      ;;
+    *)
+      die "Unknown command '${command}'. Run 'guard --help' for usage."
+      ;;
+  esac
+
+  require_cmd python3
+  if [[ -z "${GUARD_SOURCE_DIR:-}" ]]; then
+    require_cmd git
+    require_cmd curl
+    require_cmd tar
+  fi
+
+  local target_ref=""
+  local force="0"
+  local frameworks=()
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --ref)
+        [[ $# -ge 2 ]] || die "Option '--ref' requires a value."
+        [[ -n "$2" && "$2" != -* ]] || die "Option '--ref' requires a valid tag or branch name."
+        target_ref="$2"
+        shift 2
+        ;;
+      --ref=*)
+        target_ref="${1#--ref=}"
+        [[ -n "$target_ref" && "$target_ref" != -* ]] || die "Option '--ref' requires a valid tag or branch name."
+        shift
+        ;;
+      --force|-f)
+        force="1"
+        shift
+        ;;
+      -h|--help)
+        usage
+        exit 0
+        ;;
+      -v|--version)
+        printf 'guard %s\n' "$GUARD_CLI_VERSION"
+        exit 0
+        ;;
+      --[a-zA-Z0-9]*)
+        local fw_name="${1#--}"
+        if [[ ! "$fw_name" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
+          die "Invalid framework flag '$1'."
+        fi
+        frameworks+=("$fw_name")
+        shift
+        ;;
+      *)
+        die "Unexpected argument '$1'. Run 'guard --help' for usage."
+        ;;
+    esac
+  done
+
+  # Validate existing lockfile before any network call.
+  local preflight_status
+  preflight_status="$(preflight_validate_lock "$command" "$force" "$target_ref" ${frameworks[@]+"${frameworks[@]}"})"
+  if [[ "$preflight_status" == "UP_TO_DATE" ]]; then
+    info "already up to date (${target_ref}). Use --force to re-apply."
+    exit 0
+  fi
+
+  if [[ -z "$target_ref" ]]; then
+    if [[ -n "${GUARD_SOURCE_DIR:-}" ]]; then
+      target_ref="local"
+    else
+      info "Resolving latest tag from github.com/${GUARD_REPO}..."
+      target_ref="$(resolve_latest_tag)"
+    fi
+  fi
+
+  if [[ "$command" == "update" && "$force" == "0" ]]; then
+    preflight_status="$(preflight_validate_lock "$command" "$force" "$target_ref" ${frameworks[@]+"${frameworks[@]}"})"
+    if [[ "$preflight_status" == "UP_TO_DATE" ]]; then
+      info "already up to date (${target_ref}). Use --force to re-apply."
+      exit 0
+    fi
+  fi
+
+  _GUARD_TMP_DIR="$(mktemp -d)"
+
+  local source_dir
+  source_dir="$(download_source "$target_ref" "$_GUARD_TMP_DIR")"
+
+  if [[ ${#frameworks[@]} -gt 0 ]]; then
+    run_apply "$command" "$source_dir" "$target_ref" "$force" "${frameworks[@]}"
+  else
+    run_apply "$command" "$source_dir" "$target_ref" "$force"
+  fi
+}
+
+main "$@"
