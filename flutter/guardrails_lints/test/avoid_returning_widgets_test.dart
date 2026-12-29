@@ -86,4 +86,25 @@ class HomePage extends StatelessWidget {
       lint(content.indexOf('_buildActions'), '_buildActions'.length),
     ]);
   }
+
+  Future<void> test_extensionReturningWidgetInUiHelpers_reportsLint() async {
+    final content = '''
+import 'package:test/fake_flutter.dart';
+
+extension LabelDisplay on String {
+  String get formatted => this;
+  Widget get badge => Text(this);
+  Widget buildChip() => Text(this);
+}
+''';
+    final file = newFile(
+      '$testPackageLibPath/ui/helpers/label_display.dart',
+      content,
+    );
+
+    await assertDiagnosticsInFile(file.path, [
+      lint(content.indexOf('badge'), 'badge'.length),
+      lint(content.indexOf('buildChip'), 'buildChip'.length),
+    ]);
+  }
 }

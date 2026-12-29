@@ -1,12 +1,12 @@
-## Widgets & UI Components (`widgets/`)
+## Widgets & UI Components (`ui/widgets/`)
 
-Reusable Flutter widgets (`widgets/`) and domain-scoped sub-widgets (`pages/<domain>/widgets/`). Follows `core/AGENTS.md` and `core/ui/AGENTS.md`.
+Reusable Flutter widgets (`ui/widgets/` or `widgets/`) and domain-scoped sub-widgets (`ui/pages/<domain>/widgets/`). Follows `core/AGENTS.md` and `core/ui/AGENTS.md`.
 
 ### Flutter Widget State & Construction
 
 - **`StatelessWidget` by default & `StatefulWidget` exceptions:** Keep business/workflow state in `*ViewModel`. Restrict `StatefulWidget` to Flutter lifecycle resources (`TextEditingController`, `FocusNode`, `GlobalKey<FormState>`, `ScrollController`, `AnimationController`, `TabController`, UI debounce `Timer`) or strictly ephemeral UI toggles (`_obscurePassword`, hover, accordion), isolated in a small private sub-widget so parent `*Page`s stay stateless whenever practical.
 - **Visual child scope:** Purely visual child widgets (cards, list tiles, content subviews) may receive resolved domain models from their parent `*Page` — only `*Page`s, routes, and `*ViewModel`s are restricted to IDs.
-- **`StatelessWidget` over `Widget _buildX(...)`:** Extract UI sections into `StatelessWidget` classes (`<domain>/widgets/` or small private widgets) rather than helper methods; map domain enums to labels/icons via exhaustive `switch` expressions in shared `extension ...Ui` helpers under `widgets/`.
+- **`StatelessWidget` over `Widget _buildX(...)`:** Extract UI sections into `StatelessWidget` classes (`<domain>/widgets/` or small private widgets) rather than helper methods; place shared domain-to-UI display mappers and non-widget UI helpers under `ui/helpers/` (see `ui/helpers/AGENTS.md`).
 
 ### Flutter Layout, Accessibility & Hygiene
 
@@ -17,18 +17,6 @@ Reusable Flutter widgets (`widgets/`) and domain-scoped sub-widgets (`pages/<dom
 ### Canonical Reference
 
 ```dart
-// Shared UI mapper in widgets/: exhaustive switch on domain enum (never magic strings or ViewModel copy)
-extension FooModeUi on FooMode {
-  String get label => switch (this) {
-    FooMode.standard => 'Standard',
-    FooMode.express => 'Express',
-  };
-  IconData get icon => switch (this) {
-    FooMode.standard => Icons.tune_outlined,
-    FooMode.express => Icons.bolt_outlined,
-  };
-}
-
 // Return the full widget per branch instead of duplicating conditions across label & onPressed
 class _FooActionButton extends StatelessWidget {
   final bool hasPendingChanges;

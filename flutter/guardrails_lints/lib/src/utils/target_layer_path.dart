@@ -77,6 +77,7 @@ const Set<String> _forbiddenUtilsLayerDirectories = {
   'responses',
   'pages',
   'ui',
+  'helpers',
   'screens',
   'features',
   'presentation',
@@ -98,9 +99,11 @@ const Set<String> _configAllowedConsumerDirectories = {
 };
 
 const Set<String> _uiLayerDirectories = {
+  'ui',
   'pages',
   'screens',
   'widgets',
+  'helpers',
   'presentation',
   'viewmodels',
   'view_models',
@@ -114,6 +117,18 @@ const Set<String> _pageDirectories = {
 const Set<String> _nonUiOwnerDirectories = {
   'data',
   'domain',
+  'services',
+  'repositories',
+  'use_cases',
+  'mappers',
+  'models',
+  'entities',
+  'dto',
+  'dtos',
+  'request',
+  'requests',
+  'response',
+  'responses',
   'theme',
   'router',
   'routing',
@@ -139,10 +154,12 @@ const Set<String> _forbiddenThemeLayerDirectories = {
   'responses',
   'router',
   'routing',
+  'ui',
   'pages',
   'screens',
   'presentation',
   'widgets',
+  'helpers',
   'viewmodels',
   'view_models',
 };
@@ -470,11 +487,31 @@ bool isForbiddenUtilsLayerImportUri(
       return false;
     }
     final directorySegments = segments.sublist(1, segments.length - 1);
-    return directorySegments.any(_forbiddenUtilsLayerDirectories.contains);
+    return _hasForbiddenUtilsSegments(directorySegments, isRelative: false);
   }
 
   final directorySegments = segments.sublist(0, segments.length - 1);
-  return directorySegments.any(_forbiddenUtilsLayerDirectories.contains);
+  return _hasForbiddenUtilsSegments(directorySegments, isRelative: true);
+}
+
+bool _hasForbiddenUtilsSegments(
+  List<String> directorySegments, {
+  required bool isRelative,
+}) {
+  final matched = directorySegments
+      .where(_forbiddenUtilsLayerDirectories.contains)
+      .toSet();
+  if (matched.isEmpty) return false;
+
+  // Allow `utils/helpers/...` (or downward relative `helpers/...` inside `utils/`).
+  if (matched.length == 1 && matched.contains('helpers')) {
+    if (isRelative) {
+      return directorySegments.contains('..');
+    }
+    return !directorySegments.contains('utils');
+  }
+
+  return true;
 }
 
 /// Returns `true` if an import/export [uriString] inside `utils/` references
@@ -625,8 +662,9 @@ bool isThemeFile(String filePath) {
 }
 
 /// Returns `true` if [filePath] is inside a presentation/UI directory
-/// (`pages/`, `screens/`, `widgets/`, `presentation/`, `viewmodels/`,
-/// `view_models/`) under `lib/` and not nested inside a non-UI layer.
+/// (`ui/`, `pages/`, `screens/`, `widgets/`, `helpers/`, `presentation/`,
+/// `viewmodels/`, `view_models/`) under `lib/` and not nested inside a non-UI
+/// layer.
 bool isUiLayerFile(String filePath) {
   final scopedSegments = _libScopedDirectorySegments(filePath);
   if (scopedSegments.isEmpty) return false;
@@ -756,7 +794,24 @@ bool isForbiddenThemeLayerImportUri(
   );
   if (directorySegments == null) return false;
 
-  return directorySegments.any(_forbiddenThemeLayerDirectories.contains);
+  final matched = directorySegments
+      .where(_forbiddenThemeLayerDirectories.contains)
+      .toSet();
+  if (matched.isEmpty) return false;
+
+  // Allow `theme/helpers/...`, `utils/helpers/...`, and downward relative `helpers/...` inside `theme/`.
+  if (matched.length == 1 && matched.contains('helpers')) {
+    final parsed = Uri.tryParse(uriString);
+    if (parsed != null && parsed.scheme.isEmpty) {
+      return directorySegments.contains('..') &&
+          !directorySegments.contains('theme') &&
+          !directorySegments.contains('utils');
+    }
+    return !directorySegments.contains('theme') &&
+        !directorySegments.contains('utils');
+  }
+
+  return true;
 }
 
 /// Returns `true` if an import/export [uriString] inside shared top-level

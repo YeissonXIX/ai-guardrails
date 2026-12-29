@@ -98,7 +98,16 @@
     ],
     "description": "Flutter stateless use case orchestration rules for domain/use_cases/."
   },
-  "pages/AGENTS.md": {
+  "ui/helpers/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/ui/helpers/**/*.dart",
+      "lib/**/ui/helpers/**/*.dart",
+      "lib/helpers/**/*.dart"
+    ],
+    "description": "Flutter reusable UI helper classes and domain-to-UI display extensions for ui/helpers/."
+  },
+  "ui/pages/AGENTS.md": {
     "trigger": "glob",
     "globs": [
       "lib/pages/**/*.dart",
@@ -110,7 +119,7 @@
       "lib/**/viewmodels/**/*.dart",
       "lib/**/view_models/**/*.dart"
     ],
-    "description": "Flutter page, screen, and ViewModel rules for pages/."
+    "description": "Flutter page, screen, and ViewModel rules for ui/pages/."
   },
   "router/AGENTS.md": {
     "trigger": "glob",
@@ -138,12 +147,12 @@
     ],
     "description": "Flutter pure utility and Result<T> rules for utils/."
   },
-  "widgets/AGENTS.md": {
+  "ui/widgets/AGENTS.md": {
     "trigger": "glob",
     "globs": [
       "lib/widgets/**/*.dart",
       "lib/**/widgets/**/*.dart"
     ],
-    "description": "Flutter reusable and feature-scoped widget rules for widgets/."
+    "description": "Flutter reusable and feature-scoped widget rules for ui/widgets/."
   }
 }

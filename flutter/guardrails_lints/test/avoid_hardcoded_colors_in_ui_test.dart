@@ -94,4 +94,27 @@ class BadCard {
       ),
     ]);
   }
+
+  Future<void> test_hardcodedColorsInUiHelpers_reportLint() async {
+    final content = '''
+import 'package:test/fake_flutter.dart';
+
+abstract final class BadgeColorHelper {
+  static const Color badge = Color(0xFF123456);
+  static const Color error = Colors.red;
+}
+''';
+    final file = newFile(
+      '$testPackageLibPath/modules/app/ui/helpers/badge_color_helper.dart',
+      content,
+    );
+
+    await assertDiagnosticsInFile(file.path, [
+      lint(
+        content.indexOf('Color(0xFF123456)'),
+        'Color(0xFF123456)'.length,
+      ),
+      lint(content.indexOf('Colors.red'), 'Colors.red'.length),
+    ]);
+  }
 }

@@ -117,4 +117,51 @@ class AppDependencies {
     );
     await assertNoDiagnosticsInFile(file.path);
   }
+
+  Future<void> test_dataImportInUiHelpers_reportsLint() async {
+    final content = '''
+import 'package:test/data/services/order_service.dart';
+
+abstract final class OrderDisplayHelper {
+  static Object ref() => OrderService;
+}
+''';
+    final file = newFile(
+      '$testPackageLibPath/ui/helpers/order_display_helper.dart',
+      content,
+    );
+
+    await assertDiagnosticsInFile(file.path, [
+      lint(
+        content.indexOf("'package:test/data/services/order_service.dart'"),
+        "'package:test/data/services/order_service.dart'".length,
+      ),
+    ]);
+  }
+
+  Future<void> test_dataHelpersSubfolder_isNotTreatedAsUi() async {
+    final dataHelper = newFile(
+      '$testPackageLibPath/data/helpers/order_payload_helper.dart',
+      '''
+import 'package:test/data/services/order_service.dart';
+
+abstract final class OrderPayloadHelper {
+  static Object ref() => OrderService;
+}
+''',
+    );
+    await assertNoDiagnosticsInFile(dataHelper.path);
+
+    final serviceHelper = newFile(
+      '$testPackageLibPath/services/helpers/http_helper.dart',
+      '''
+import 'package:test/data/services/order_service.dart';
+
+abstract final class HttpHelper {
+  static Object ref() => OrderService;
+}
+''',
+    );
+    await assertNoDiagnosticsInFile(serviceHelper.path);
+  }
 }

@@ -106,8 +106,14 @@ class AvoidUiInViewModel extends AnalysisRule {
       return false;
     }
 
-    return directorySegments.contains('theme') ||
-        directorySegments.contains('widgets');
+    if (directorySegments.contains('theme') ||
+        directorySegments.contains('widgets')) {
+      return true;
+    }
+
+    return directorySegments.contains('helpers') &&
+        !directorySegments.contains('domain') &&
+        !directorySegments.contains('utils');
   }
 
   static String? _findForbiddenUiTypeName(DartType? type) {

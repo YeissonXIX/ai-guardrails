@@ -1,6 +1,6 @@
-## Pages & ViewModels (`pages/`)
+## Pages & ViewModels (`ui/pages/`)
 
-Flutter route-level screens (`*Page`) paired with route-scoped `ChangeNotifier` state holders (`*ViewModel`). Follows `core/ui/AGENTS.md`, `widgets/AGENTS.md`, and `router/AGENTS.md`.
+Flutter route-level screens (`*Page`) paired with route-scoped `ChangeNotifier` state holders (`*ViewModel`). Follows `core/ui/AGENTS.md`, `ui/widgets/AGENTS.md`, `ui/helpers/AGENTS.md`, and `router/AGENTS.md`.
 
 - **Dart/Flutter state wiring:** Initialize shared reactive state from `repository.current`, subscribe to `repository.stream`, and cancel `StreamSubscription`s in `dispose()`. Keep ViewModels on `package:flutter/foundation.dart` (`ChangeNotifier`) only.
 - **Scoped `select` / `watch` / `read`:** Use `context.select` for narrow slices (`bool`, Dart record) to avoid unnecessary rebuilds, `context.watch` for broad ViewModel state, and `context.read` inside callbacks (always check `if (!context.mounted) return;` after `await` before using `context`).
@@ -10,7 +10,7 @@ Flutter route-level screens (`*Page`) paired with route-scoped `ChangeNotifier` 
 ### Canonical Reference
 
 ```text
-pages/foo/
+ui/pages/foo/
 ├── foo_page.dart       # ViewModel coordination & top-level layout
 ├── foo_view_model.dart # route-scoped ChangeNotifier
 └── widgets/            # domain-scoped section & card widgets

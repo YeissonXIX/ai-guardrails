@@ -113,9 +113,13 @@ class _Visitor extends SimpleAstVisitor<void> {
           continue;
         }
         rule.reportAtToken(declaration.name, arguments: [name]);
-      } else if (declaration is ClassDeclaration) {
-        final members = switch (declaration.body) {
-          BlockClassBody(:final members) => members,
+      } else if (declaration is ClassDeclaration ||
+          declaration is ExtensionDeclaration ||
+          declaration is MixinDeclaration) {
+        final members = switch (declaration) {
+          ClassDeclaration(body: BlockClassBody(:final members)) => members,
+          ExtensionDeclaration(body: BlockClassBody(:final members)) => members,
+          MixinDeclaration(body: BlockClassBody(:final members)) => members,
           _ => const <ClassMember>[],
         };
         for (final member in members.whereType<MethodDeclaration>()) {

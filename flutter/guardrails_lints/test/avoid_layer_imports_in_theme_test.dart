@@ -38,6 +38,10 @@ class HomePage {}
     newFile('$testPackageLibPath/widgets/app_button.dart', '''
 class AppButton {}
 ''');
+
+    newFile('$testPackageLibPath/ui/helpers/order_display_helper.dart', '''
+abstract final class OrderDisplayHelper {}
+''');
   }
 
   Future<void> test_siblingThemeUtilsAndConfigNotDuplicated_areValid() async {
@@ -85,5 +89,54 @@ abstract final class BadTheme {
         "'../widgets/app_button.dart'".length,
       ),
     ]);
+  }
+
+  Future<void> test_uiHelpersInTheme_reportsLint() async {
+    final content = '''
+import 'package:test/ui/helpers/order_display_helper.dart';
+
+abstract final class BadHelperTheme {
+  static Object build() => OrderDisplayHelper;
+}
+''';
+    final file = newFile(
+      '$testPackageLibPath/theme/bad_helper_theme.dart',
+      content,
+    );
+
+    await assertDiagnosticsInFile(file.path, [
+      lint(
+        content.indexOf("'package:test/ui/helpers/order_display_helper.dart'"),
+        "'package:test/ui/helpers/order_display_helper.dart'".length,
+      ),
+    ]);
+  }
+
+  Future<void> test_themeAndUtilsHelpersInTheme_areValid() async {
+    newFile('$testPackageLibPath/theme/helpers/color_lerp.dart', '''
+abstract final class ColorLerp {}
+''');
+    newFile('$testPackageLibPath/utils/helpers/color_math.dart', '''
+abstract final class ColorMath {}
+''');
+    final file = newFile(
+      '$testPackageLibPath/theme/good_theme.dart',
+      '''
+import 'package:test/theme/helpers/color_lerp.dart';
+import 'package:test/utils/helpers/color_math.dart';
+import 'helpers/color_lerp.dart' as rel;
+import '../utils/helpers/color_math.dart' as rel_utils;
+
+abstract final class GoodTheme {
+  static Object build() => [
+    ColorLerp,
+    ColorMath,
+    rel.ColorLerp,
+    rel_utils.ColorMath,
+  ];
+}
+''',
+    );
+    await assertNoDiagnosticsInFile(file.path);
   }
 }

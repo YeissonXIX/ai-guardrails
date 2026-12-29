@@ -45,6 +45,10 @@ class ProductRepository {}
     newFile('$testPackageLibPath/pages/home_page.dart', '''
 class HomePage {}
 ''');
+
+    newFile('$testPackageLibPath/helpers/order_display_helper.dart', '''
+abstract final class OrderDisplayHelper {}
+''');
   }
 
   Future<void> test_pureDartSiblingUtilsAndThirdPartyImports_areValid() async {
@@ -113,6 +117,45 @@ class BadUtil {
         "'../../pages/home_page.dart'".length,
       ),
     ]);
+  }
+
+  Future<void> test_helpersImportInUtils_reportsLint() async {
+    final content = '''
+import 'package:test/helpers/order_display_helper.dart';
+
+abstract final class BadHelperUtil {
+  static Object ref() => OrderDisplayHelper;
+}
+''';
+    final file = newFile(
+      '$testPackageLibPath/utils/bad_helper_util.dart',
+      content,
+    );
+
+    await assertDiagnosticsInFile(file.path, [
+      lint(
+        content.indexOf("'package:test/helpers/order_display_helper.dart'"),
+        "'package:test/helpers/order_display_helper.dart'".length,
+      ),
+    ]);
+  }
+
+  Future<void> test_nestedUtilsHelpersImport_isValid() async {
+    newFile('$testPackageLibPath/utils/helpers/string_helper.dart', '''
+abstract final class StringHelper {}
+''');
+    final file = newFile(
+      '$testPackageLibPath/utils/date_utils.dart',
+      '''
+import 'package:test/utils/helpers/string_helper.dart';
+import 'helpers/string_helper.dart' as rel;
+
+abstract final class DateUtils {
+  static Object refs() => [StringHelper, rel.StringHelper];
+}
+''',
+    );
+    await assertNoDiagnosticsInFile(file.path);
   }
 
   Future<void> test_outsideUtils_isIgnored() async {

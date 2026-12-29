@@ -107,4 +107,31 @@ class ProfileViewModel {
       ),
     ]);
   }
+
+  Future<void> test_uiHelpersImportInViewModel_reportsLint() async {
+    newFile('$testPackageLibPath/ui/helpers/order_display.dart', '''
+extension OrderDisplay on String {
+  String get label => this;
+}
+''');
+
+    final content = '''
+import 'package:test/ui/helpers/order_display.dart';
+
+class OrdersViewModel {
+  String title(String raw) => raw.label;
+}
+''';
+    final file = newFile(
+      '$testPackageLibPath/ui/pages/orders/orders_view_model.dart',
+      content,
+    );
+
+    await assertDiagnosticsInFile(file.path, [
+      lint(
+        content.indexOf("'package:test/ui/helpers/order_display.dart'"),
+        "'package:test/ui/helpers/order_display.dart'".length,
+      ),
+    ]);
+  }
 }
