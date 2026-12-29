@@ -2,7 +2,7 @@
 
 Stateless Dart `*UseCase` classes with positional `final` repository interfaces, a `const` constructor, and a single `Future<Result<T>> run(...)` entry point. Follows `core/architecture/AGENTS.md`.
 
-- **When to create & boundaries:** Create a `*UseCase` when a workflow requires **3+ sequential/dependent repository calls** (e.g., create entity → upload asset → update entity with partial-failure handling), coordinates **2+ repositories** with branching/rules between steps, or is reused across **2+ ViewModels**. Never create pass-through `*UseCase` wrappers for 1–2 direct repository calls — call repositories directly from the ViewModel instead. Delegate pure business logic to `domain/rules/` and never depend on another `*UseCase`.
+- **When to create & boundaries:** Create a `*UseCase` **only** when a workflow requires **3+ repository calls** (for 2 or fewer calls, invoke repositories directly from the ViewModel). Delegate pure business logic to `domain/rules/` and never depend on another `*UseCase`.
 
 ```dart
 class ProcessFooUseCase {

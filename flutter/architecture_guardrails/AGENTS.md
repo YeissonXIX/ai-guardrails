@@ -16,7 +16,7 @@ lib/
 │   ├── models/          # Pure immutable entities & enhanced enums
 │   ├── repositories/    # abstract interface class *Repository contracts
 │   ├── rules/           # Pure synchronous *Rules classes (only when warranted)
-│   └── use_cases/       # Stateless *UseCase classes (multi-step/multi-repo workflows)
+│   └── use_cases/       # Stateless *UseCase classes (only for 3+ repository calls)
 ├── data/
 │   ├── repositories/    # Concrete SSOT *Repository implementations
 │   └── services/
