@@ -1,7 +1,7 @@
 {
   "AGENTS.md": {
     "trigger": "always_on",
-    "description": "Verify Flutter guardrail lints with dart analyze after Dart edits."
+    "description": "Flutter folder layout blueprint and post-edit dart format / dart analyze verification."
   },
   "config/AGENTS.md": {
     "trigger": "glob",
