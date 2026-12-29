@@ -61,6 +61,6 @@ guard update
 - `core/` — Universal rules (Result pattern, naming, member ordering, Clean Architecture, UI principles).
 - `flutter/architecture_guardrails/` — Flutter layer-by-layer guides and canonical examples.
 - `flutter/antigravity/` — Antigravity-specific Flutter config loaded with `--antigravity --flutter` (`rules.json` glob/trigger metadata and `hooks.json` end-of-turn `dart format` + `dart analyze` `Stop` hook).
-- `flutter/guardrails_lints/` — Custom Dart `analysis_server_plugin` enforcing 57 architectural rules statically.
+- `flutter/guardrails_lints/` — Custom Dart `analysis_server_plugin` enforcing 56 architectural rules statically.
 - `bin/guard` — Standalone CLI to install and update guardrails in target projects.
 - `scripts/install-cli.sh` — One-line global installer for `guard`.

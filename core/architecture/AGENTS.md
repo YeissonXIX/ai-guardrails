@@ -13,7 +13,7 @@ Language-agnostic Clean Architecture map describing the purpose and boundaries o
 - **Domain models (`domain/models/`):** Pure, immutable entities and enums shared across layers.
 - **Repository contracts (`domain/repositories/`):** One repository interface per domain data type.
 - **Domain rules (`domain/rules/`):** Pure, synchronous business rules and calculations — create **only** for **2+ domain models** or **3+ business conditions/branches**.
-- **Use cases (`domain/use_cases/`):** Stateless multi-step workflow orchestrators — create **only** for **4+ repository calls** (for 3 or fewer, call repositories directly from the state holder).
+- **Use cases (`domain/use_cases/`):** Stateless multi-step workflow orchestrators — create for **3+ sequential/dependent repository calls**, **2+ coordinated repositories with step logic**, or flows reused across **2+ state holders** (never pass-through wrappers for 1–2 direct calls).
 
 ## Data Layer (`data/`)
 
