@@ -1,8 +1,9 @@
 ## Repositories (`data/repositories/`)
 
-Concrete Dart implementations of `domain/repositories/` (`class FooRepositoryRemote implements FooRepository`). Follows `core/architecture/AGENTS.md`.
+Concrete Dart SSOT implementations of `domain/repositories/` (`class FooRepositoryRemote implements FooRepository`). Follows `core/architecture/AGENTS.md`.
 
-- **Reactive state in Dart:** Expose a synchronous getter (`T get current`) paired with `StreamController<T>.broadcast()` (`Stream<T> get stream`) — broadcast streams do not replay the latest value to new subscribers. Guard `_controller.add(...)` with `if (!_controller.isClosed)` and close it in `dispose()`.
+- **SSOT & isolation:** Combine one or more `*Service` dependencies using mappers, own data-layer concerns (caching, refresh/retry, synchronization), expose only `domain/models/` wrapped in `Result`, and never depend on other repositories.
+- **Shared reactive state in Dart:** When multiple consumers share reactive domain state, instantiate the repository once in `config/` and expose a synchronous getter (`T get current`) paired with `StreamController<T>.broadcast()` (`Stream<T> get stream`) — broadcast streams do not replay the latest value to new subscribers. Update memory and emit on mutations (guard `_controller.add(...)` with `if (!_controller.isClosed)`) and close it in `dispose()`.
 
 ```dart
 class FooRepositoryRemote implements FooRepository {

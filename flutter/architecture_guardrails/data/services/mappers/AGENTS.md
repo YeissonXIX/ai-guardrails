@@ -1,6 +1,6 @@
 ## Mapper Extensions (`data/services/mappers/`)
 
-Dart translation layer between `*Response`, `domain/models/`, and `*Request` using **named `extension`s** (never `*Mapper` classes). Follows `core/architecture/AGENTS.md`.
+Centralized Dart translation layer between `*Response`, `domain/models/`, and `*Request` using **named `extension`s** (never `*Mapper` classes) with private parsing helpers. Follows `core/architecture/AGENTS.md`.
 
 - Incoming: `extension <Name>ResponseMapper on <Name>Response` exposing `toModel(...)`.
 - Outgoing: `extension <Name>RequestMapper on <DomainModel>` exposing `toCreateRequest()` / `toUpdateRequest()`.

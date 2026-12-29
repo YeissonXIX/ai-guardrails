@@ -27,10 +27,7 @@ class AvoidWatchInCallbacks extends AnalysisRule {
 
   static const Set<String> _reactiveMethods = {'watch', 'select'};
 
-  static const Set<String> _eventCallbackExactNames = {
-    'validator',
-    'confirmDismiss',
-  };
+  static const Set<String> _eventCallbackExactNames = {'validator', 'confirmDismiss'};
 
   static const Set<String> _disallowedLifecycleMethods = {
     'initState',
@@ -52,10 +49,7 @@ class AvoidWatchInCallbacks extends AnalysisRule {
   DiagnosticCode get diagnosticCode => code;
 
   @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
+  void registerNodeProcessors(RuleVisitorRegistry registry, RuleContext context) {
     if (!context.isInLibDir || context.isInTestDirectory) return;
 
     final visitor = _Visitor(this, context);
@@ -65,9 +59,7 @@ class AvoidWatchInCallbacks extends AnalysisRule {
   static bool _isEventCallbackArgName(String name) {
     if (name.endsWith('Builder') || name == 'builder') return false;
     if (_eventCallbackExactNames.contains(name)) return true;
-    return name.startsWith('on') &&
-        name.length > 2 &&
-        name[2] == name[2].toUpperCase();
+    return name.startsWith('on') && name.length > 2 && name[2] == name[2].toUpperCase();
   }
 
   static bool _isWatchOrSelectCall(MethodInvocation node) {
@@ -77,14 +69,49 @@ class AvoidWatchInCallbacks extends AnalysisRule {
     final target = node.realTarget;
     if (target == null) return false;
     final targetType = target.staticType;
-    if (targetType is InterfaceType &&
-        targetType.element.name == 'BuildContext') {
+    if (targetType is InterfaceType && targetType.element.name == 'BuildContext') {
       return true;
     }
     if (target is SimpleIdentifier && target.name == 'context') {
       return true;
     }
     return false;
+  }
+
+  static const Set<String> _commandTypeNames = {'Command', 'Command0', 'Command1'};
+
+  static bool _isCommandType(DartType? type) {
+    if (type is! InterfaceType) return false;
+    final name = type.element.name;
+    if (name != null && _commandTypeNames.contains(name)) return true;
+    for (final supertype in type.element.allSupertypes) {
+      if (_commandTypeNames.contains(supertype.element.name)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  static SimpleIdentifier? _findRootWatchedIdentifier(
+    Expression? expression,
+    Set<Element> watchedVariables,
+  ) {
+    var current = expression;
+    while (current != null) {
+      if (current is SimpleIdentifier) {
+        return watchedVariables.contains(current.element) ? current : null;
+      }
+      if (current is PrefixedIdentifier) {
+        current = current.prefix;
+      } else if (current is PropertyAccess) {
+        current = current.realTarget;
+      } else if (current is ParenthesizedExpression) {
+        current = current.expression;
+      } else {
+        return null;
+      }
+    }
+    return null;
   }
 
   static bool _isWidgetReturnType(DartType? type) {
@@ -105,19 +132,16 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitMethodDeclaration(MethodDeclaration node) {
-    final unitPath =
-        context.currentUnit?.file.path ?? context.definingUnit.file.path;
+    final unitPath = context.currentUnit?.file.path ?? context.definingUnit.file.path;
     if (isGeneratedDartFile(unitPath) || !isUiLayerFile(unitPath)) return;
 
     final methodName = node.name.lexeme;
     final returnType = node.declaredFragment?.element.returnType;
     final isBuildLike =
-        methodName == 'build' ||
-        AvoidWatchInCallbacks._isWidgetReturnType(returnType);
+        methodName == 'build' || AvoidWatchInCallbacks._isWidgetReturnType(returnType);
 
     if (!isBuildLike) {
-      final isLifecycle = AvoidWatchInCallbacks._disallowedLifecycleMethods
-          .contains(methodName);
+      final isLifecycle = AvoidWatchInCallbacks._disallowedLifecycleMethods.contains(methodName);
       if (isLifecycle || !node.isGetter) {
         node.body.accept(_NonBuildWatchVisitor(rule, methodName));
       }
@@ -181,29 +205,61 @@ class _BuildWatchAnalyzer extends RecursiveAstVisitor<void> {
     final expr = node.argumentExpression;
 
     if (AvoidWatchInCallbacks._isEventCallbackArgName(argName)) {
-      // Check tear-off passed directly: `onPressed: viewModel.submit`
-      if (expr is PrefixedIdentifier &&
-          watchedVariables.contains(expr.prefix.element) &&
-          expr.identifier.element is MethodElement) {
-        rule.reportAtNode(
-          expr,
-          arguments: [
-            "Do not invoke action '${expr.identifier.name}' via a 'context.watch' reference inside '$argName'.",
-            "Call 'context.read<...>().${expr.identifier.name}()' inside the callback instead.",
-          ],
-        );
-        return;
-      }
-
-      if (expr is FunctionExpression) {
-        expr.body.accept(
-          _EventCallbackVisitor(rule, argName, watchedVariables),
-        );
-        return;
-      }
+      _checkEventCallbackExpression(expr, argName);
+      return;
     }
 
     super.visitNamedArgument(node);
+  }
+
+  void _checkEventCallbackExpression(Expression expr, String argName) {
+    if (expr is ParenthesizedExpression) {
+      _checkEventCallbackExpression(expr.expression, argName);
+      return;
+    }
+
+    if (expr is ConditionalExpression) {
+      _checkEventCallbackExpression(expr.thenExpression, argName);
+      _checkEventCallbackExpression(expr.elseExpression, argName);
+      return;
+    }
+
+    // Check tear-off passed directly: `onPressed: viewModel.submit`
+    if (expr is PrefixedIdentifier &&
+        watchedVariables.contains(expr.prefix.element) &&
+        expr.identifier.element is MethodElement) {
+      rule.reportAtNode(
+        expr,
+        arguments: [
+          "Do not invoke action '${expr.identifier.name}' via a 'context.watch' reference inside '$argName'.",
+          "Call 'context.read<...>().${expr.identifier.name}()' inside the callback instead.",
+        ],
+      );
+      return;
+    }
+
+    // Check Command tear-off passed directly: `onPressed: viewModel.submitCommand.execute`
+    if (expr is PropertyAccess &&
+        expr.propertyName.element is MethodElement &&
+        AvoidWatchInCallbacks._isCommandType(expr.realTarget.staticType) &&
+        AvoidWatchInCallbacks._findRootWatchedIdentifier(expr.realTarget, watchedVariables) !=
+            null) {
+      rule.reportAtNode(
+        expr,
+        arguments: [
+          "Do not invoke action '${expr.propertyName.name}' via a 'context.watch' reference inside '$argName'.",
+          "Call 'context.read<...>()' inside the callback instead.",
+        ],
+      );
+      return;
+    }
+
+    if (expr is FunctionExpression) {
+      expr.body.accept(_EventCallbackVisitor(rule, argName, watchedVariables));
+      return;
+    }
+
+    expr.accept(this);
   }
 }
 
@@ -212,11 +268,7 @@ class _EventCallbackVisitor extends RecursiveAstVisitor<void> {
   final String callbackArgName;
   final Set<Element> watchedVariables;
 
-  _EventCallbackVisitor(
-    this.rule,
-    this.callbackArgName,
-    this.watchedVariables,
-  );
+  _EventCallbackVisitor(this.rule, this.callbackArgName, this.watchedVariables);
 
   @override
   void visitNamedArgument(NamedArgument node) {
@@ -242,8 +294,7 @@ class _EventCallbackVisitor extends RecursiveAstVisitor<void> {
     }
 
     final target = node.realTarget;
-    if (target is SimpleIdentifier &&
-        watchedVariables.contains(target.element)) {
+    if (target is SimpleIdentifier && watchedVariables.contains(target.element)) {
       rule.reportAtNode(
         node,
         arguments: [
@@ -252,6 +303,23 @@ class _EventCallbackVisitor extends RecursiveAstVisitor<void> {
         ],
       );
       return;
+    }
+
+    if (target != null && AvoidWatchInCallbacks._isCommandType(target.staticType)) {
+      final rootWatched = AvoidWatchInCallbacks._findRootWatchedIdentifier(
+        target,
+        watchedVariables,
+      );
+      if (rootWatched != null) {
+        rule.reportAtNode(
+          node,
+          arguments: [
+            "Do not invoke '${node.methodName.name}()' through 'context.watch' variable '${rootWatched.name}' inside '$callbackArgName'.",
+            "Use 'context.read<...>()' inside event callbacks.",
+          ],
+        );
+        return;
+      }
     }
 
     super.visitMethodInvocation(node);

@@ -35,6 +35,7 @@ import 'src/rules/avoid_use_case_in_use_case.dart';
 import 'src/rules/avoid_viewmodel_creation_in_ui.dart';
 import 'src/rules/avoid_viewmodel_in_viewmodel.dart';
 import 'src/rules/avoid_viewmodel_instance_in_router.dart';
+import 'src/rules/avoid_viewmodel_prop_drilling.dart';
 import 'src/rules/avoid_watch_in_callbacks.dart';
 import 'src/rules/require_abstract_interface_repository.dart';
 import 'src/rules/require_class_member_order.dart';
@@ -51,6 +52,7 @@ import 'src/rules/require_static_theme_classes.dart';
 import 'src/rules/require_static_utils_class.dart';
 import 'src/rules/require_stateless_use_cases.dart';
 import 'src/rules/require_try_catch_in_services.dart';
+import 'src/rules/require_ui_layer_folder.dart';
 import 'src/rules/require_uri_encode_in_route_builders.dart';
 import 'src/rules/require_valid_mapper_extension.dart';
 import 'src/rules/require_valid_request_class.dart';
@@ -96,9 +98,11 @@ class FlutterGuardrailsLintsPlugin extends Plugin {
     registry.registerWarningRule(AvoidViewModelInstanceInRouter());
     registry.registerWarningRule(RequireImmutableRouterClass());
     // Presentation (pages, widgets, theme, router) guardrails
+    registry.registerWarningRule(RequireUiLayerFolder());
     registry.registerWarningRule(AvoidDataLayerInUi());
     registry.registerWarningRule(AvoidFeatureCouplingInSharedWidgets());
     registry.registerWarningRule(AvoidViewModelCreationInUi());
+    registry.registerWarningRule(AvoidViewModelPropDrilling());
     registry.registerWarningRule(AvoidUiInViewModel());
     registry.registerWarningRule(RequireDisposeResources());
     registry.registerWarningRule(AvoidSideEffectsInBuild());

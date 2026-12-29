@@ -1,11 +1,6 @@
-const Set<String> _serviceDirectories = {
-  'services',
-};
+const Set<String> _serviceDirectories = {'services'};
 
-const Set<String> _repositoryAndUseCaseDirectories = {
-  'repositories',
-  'use_cases',
-};
+const Set<String> _repositoryAndUseCaseDirectories = {'repositories', 'use_cases'};
 
 const Set<String> _serviceExcludedSubfolders = {
   'models',
@@ -18,15 +13,9 @@ const Set<String> _serviceExcludedSubfolders = {
   'responses',
 };
 
-const Set<String> _requestOnlyDirectories = {
-  'request',
-  'requests',
-};
+const Set<String> _requestOnlyDirectories = {'request', 'requests'};
 
-const Set<String> _responseOnlyDirectories = {
-  'response',
-  'responses',
-};
+const Set<String> _responseOnlyDirectories = {'response', 'responses'};
 
 const Set<String> _serviceModelDirectories = {
   'models',
@@ -36,16 +25,9 @@ const Set<String> _serviceModelDirectories = {
   'responses',
 };
 
-const Set<String> _domainModelDirectories = {
-  'models',
-  'entities',
-  'domain',
-};
+const Set<String> _domainModelDirectories = {'models', 'entities', 'domain'};
 
-const Set<String> _dataLayerDirectories = {
-  'data',
-  'services',
-};
+const Set<String> _dataLayerDirectories = {'data', 'services'};
 
 const Set<String> _forbiddenDomainImportDirectories = {
   'data',
@@ -86,17 +68,9 @@ const Set<String> _forbiddenUtilsLayerDirectories = {
   'viewmodels',
 };
 
-const Set<String> _serviceLocatorPackages = {
-  'get_it',
-  'kiwi',
-  'injectable',
-};
+const Set<String> _serviceLocatorPackages = {'get_it', 'kiwi', 'injectable'};
 
-const Set<String> _configAllowedConsumerDirectories = {
-  'config',
-  'router',
-  'routing',
-};
+const Set<String> _configAllowedConsumerDirectories = {'config', 'router', 'routing'};
 
 const Set<String> _uiLayerDirectories = {
   'ui',
@@ -109,10 +83,16 @@ const Set<String> _uiLayerDirectories = {
   'view_models',
 };
 
-const Set<String> _pageDirectories = {
+const Set<String> _uiSubfolderDirectories = {
   'pages',
   'screens',
+  'widgets',
+  'helpers',
+  'viewmodels',
+  'view_models',
 };
+
+const Set<String> _pageDirectories = {'pages', 'screens'};
 
 const Set<String> _nonUiOwnerDirectories = {
   'data',
@@ -173,10 +153,7 @@ const Set<String> _forbiddenSharedWidgetDirectories = {
   'use_cases',
 };
 
-const Set<String> _strictDomainModelDirectories = {
-  'models',
-  'entities',
-};
+const Set<String> _strictDomainModelDirectories = {'models', 'entities'};
 
 const Set<String> _forbiddenUtilsExternalIoPackages = {
   // HTTP / networking
@@ -219,9 +196,7 @@ List<String> _libScopedDirectorySegments(String filePath) {
 
   final directorySegments = segments.sublist(0, segments.length - 1);
   final libIndex = directorySegments.lastIndexOf('lib');
-  return libIndex >= 0
-      ? directorySegments.sublist(libIndex + 1)
-      : directorySegments;
+  return libIndex >= 0 ? directorySegments.sublist(libIndex + 1) : directorySegments;
 }
 
 /// Returns `true` if [filePath] is a generated Dart file (`.g.dart`,
@@ -268,8 +243,7 @@ bool isDataRepositoryFile(String filePath) {
     return false;
   }
 
-  return scopedSegments.contains('repositories') &&
-      !scopedSegments.contains('domain');
+  return scopedSegments.contains('repositories') && !scopedSegments.contains('domain');
 }
 
 /// Returns `true` if [filePath] is inside `domain/repositories/` under `lib/`.
@@ -277,8 +251,7 @@ bool isDomainRepositoryFile(String filePath) {
   final scopedSegments = _libScopedDirectorySegments(filePath);
   if (scopedSegments.isEmpty) return false;
 
-  return scopedSegments.contains('domain') &&
-      scopedSegments.contains('repositories');
+  return scopedSegments.contains('domain') && scopedSegments.contains('repositories');
 }
 
 /// Returns `true` if [filePath] is anywhere inside `domain/` under `lib/`.
@@ -299,8 +272,7 @@ bool isDomainModelFile(String filePath) {
     return false;
   }
 
-  return scopedSegments.contains('models') ||
-      scopedSegments.contains('entities');
+  return scopedSegments.contains('models') || scopedSegments.contains('entities');
 }
 
 /// Returns `true` if [filePath] is inside `domain/rules/` under `lib/`.
@@ -344,8 +316,7 @@ bool isServiceModelFile(String filePath) {
     return true;
   }
 
-  return scopedSegments.any(_serviceDirectories.contains) &&
-      scopedSegments.contains('models');
+  return scopedSegments.any(_serviceDirectories.contains) && scopedSegments.contains('models');
 }
 
 /// Returns `true` if [filePath] is inside a dedicated `request/` or `requests/`
@@ -470,10 +441,7 @@ bool isUtilsFile(String filePath) {
 /// Returns `true` if an import/export [uriString] inside `utils/` references
 /// an app layer directory (`domain/`, `data/`, `services/`, `repositories/`,
 /// `pages/`, `ui/`, `widgets/`, etc.) within the same project.
-bool isForbiddenUtilsLayerImportUri(
-  String uriString, {
-  String? currentPackageName,
-}) {
+bool isForbiddenUtilsLayerImportUri(String uriString, {String? currentPackageName}) {
   if (uriString.startsWith('dart:')) return false;
 
   final parsed = Uri.tryParse(uriString);
@@ -494,13 +462,8 @@ bool isForbiddenUtilsLayerImportUri(
   return _hasForbiddenUtilsSegments(directorySegments, isRelative: true);
 }
 
-bool _hasForbiddenUtilsSegments(
-  List<String> directorySegments, {
-  required bool isRelative,
-}) {
-  final matched = directorySegments
-      .where(_forbiddenUtilsLayerDirectories.contains)
-      .toSet();
+bool _hasForbiddenUtilsSegments(List<String> directorySegments, {required bool isRelative}) {
+  final matched = directorySegments.where(_forbiddenUtilsLayerDirectories.contains).toSet();
   if (matched.isEmpty) return false;
 
   // Allow `utils/helpers/...` (or downward relative `helpers/...` inside `utils/`).
@@ -548,10 +511,7 @@ bool isConfigConsumerAllowedFile(String filePath) {
 
 /// Returns `true` if an import/export [uriString] references a file inside
 /// `config/` within the same project.
-bool isConfigImportUri(
-  String uriString, {
-  String? currentPackageName,
-}) {
+bool isConfigImportUri(String uriString, {String? currentPackageName}) {
   if (uriString.startsWith('dart:')) return false;
 
   final parsed = Uri.tryParse(uriString);
@@ -583,8 +543,7 @@ bool isDataRepositoryLibraryUri(Uri uri) {
     return false;
   }
 
-  return directorySegments.contains('repositories') &&
-      !directorySegments.contains('domain');
+  return directorySegments.contains('repositories') && !directorySegments.contains('domain');
 }
 
 /// Returns `true` if [uri] points to `dart:io` or an external networking,
@@ -615,17 +574,13 @@ bool isRouterFile(String filePath) {
   final scopedSegments = _libScopedDirectorySegments(filePath);
   if (scopedSegments.isEmpty) return false;
 
-  return scopedSegments.contains('router') ||
-      scopedSegments.contains('routing');
+  return scopedSegments.contains('router') || scopedSegments.contains('routing');
 }
 
 /// Returns `true` if an import/export [uriString] inside `router/` references
 /// `data/`, `services/`, or concrete (non-domain) `repositories/` within the
 /// same project.
-bool isForbiddenRouterDataImportUri(
-  String uriString, {
-  String? currentPackageName,
-}) {
+bool isForbiddenRouterDataImportUri(String uriString, {String? currentPackageName}) {
   if (uriString.startsWith('dart:')) return false;
 
   final parsed = Uri.tryParse(uriString);
@@ -644,13 +599,11 @@ bool isForbiddenRouterDataImportUri(
     directorySegments = segments.sublist(0, segments.length - 1);
   }
 
-  if (directorySegments.contains('data') ||
-      directorySegments.contains('services')) {
+  if (directorySegments.contains('data') || directorySegments.contains('services')) {
     return true;
   }
 
-  return directorySegments.contains('repositories') &&
-      !directorySegments.contains('domain');
+  return directorySegments.contains('repositories') && !directorySegments.contains('domain');
 }
 
 /// Returns `true` if [filePath] is inside a `theme/` directory under `lib/`.
@@ -737,10 +690,7 @@ bool isStrictDomainModelLibraryUri(Uri uri) {
   return directorySegments.any(_strictDomainModelDirectories.contains);
 }
 
-List<String>? _sameProjectImportDirectorySegments(
-  String uriString, {
-  String? currentPackageName,
-}) {
+List<String>? _sameProjectImportDirectorySegments(String uriString, {String? currentPackageName}) {
   if (uriString.startsWith('dart:')) return null;
 
   final parsed = Uri.tryParse(uriString);
@@ -763,10 +713,7 @@ List<String>? _sameProjectImportDirectorySegments(
 /// references `data/`, `services/`, `mappers/`, `dto/`/`dtos/`,
 /// `request/`/`requests/`, `response/`/`responses/`, or concrete (non-domain)
 /// `repositories/`.
-bool isForbiddenUiDataImportUri(
-  String uriString, {
-  String? currentPackageName,
-}) {
+bool isForbiddenUiDataImportUri(String uriString, {String? currentPackageName}) {
   final directorySegments = _sameProjectImportDirectorySegments(
     uriString,
     currentPackageName: currentPackageName,
@@ -777,26 +724,20 @@ bool isForbiddenUiDataImportUri(
     return true;
   }
 
-  return directorySegments.contains('repositories') &&
-      !directorySegments.contains('domain');
+  return directorySegments.contains('repositories') && !directorySegments.contains('domain');
 }
 
 /// Returns `true` if an import/export [uriString] inside `theme/` references
 /// another application layer (excluding `config/`, which is already covered by
 /// `avoid_config_in_app_layers`, and allowing `utils/` and sibling `theme/`).
-bool isForbiddenThemeLayerImportUri(
-  String uriString, {
-  String? currentPackageName,
-}) {
+bool isForbiddenThemeLayerImportUri(String uriString, {String? currentPackageName}) {
   final directorySegments = _sameProjectImportDirectorySegments(
     uriString,
     currentPackageName: currentPackageName,
   );
   if (directorySegments == null) return false;
 
-  final matched = directorySegments
-      .where(_forbiddenThemeLayerDirectories.contains)
-      .toSet();
+  final matched = directorySegments.where(_forbiddenThemeLayerDirectories.contains).toSet();
   if (matched.isEmpty) return false;
 
   // Allow `theme/helpers/...`, `utils/helpers/...`, and downward relative `helpers/...` inside `theme/`.
@@ -807,8 +748,7 @@ bool isForbiddenThemeLayerImportUri(
           !directorySegments.contains('theme') &&
           !directorySegments.contains('utils');
     }
-    return !directorySegments.contains('theme') &&
-        !directorySegments.contains('utils');
+    return !directorySegments.contains('theme') && !directorySegments.contains('utils');
   }
 
   return true;
@@ -817,10 +757,7 @@ bool isForbiddenThemeLayerImportUri(
 /// Returns `true` if an import/export [uriString] inside shared top-level
 /// `widgets/` references feature-coupled directories (`pages/`, `screens/`,
 /// `viewmodels/`, `repositories/`, `use_cases/`) or a `*_view_model.dart` file.
-bool isForbiddenSharedWidgetImportUri(
-  String uriString, {
-  String? currentPackageName,
-}) {
+bool isForbiddenSharedWidgetImportUri(String uriString, {String? currentPackageName}) {
   final directorySegments = _sameProjectImportDirectorySegments(
     uriString,
     currentPackageName: currentPackageName,
@@ -834,4 +771,33 @@ bool isForbiddenSharedWidgetImportUri(
   final parsed = Uri.tryParse(uriString);
   if (parsed == null || parsed.pathSegments.isEmpty) return false;
   return isViewModelFile(parsed.pathSegments.last);
+}
+
+/// Returns the first UI subfolder segment (`pages`, `screens`, `widgets`,
+/// `helpers`, `viewmodels`, `view_models`) under `lib/` that is NOT nested
+/// inside a `ui/` directory (ignoring files owned by non-UI layers such as
+/// `utils/helpers/`, `data/`, `domain/`, `theme/`, etc.), or `null` if valid.
+String? findMisplacedUiSubfolder(String filePath) {
+  final scopedSegments = _libScopedDirectorySegments(filePath);
+  if (scopedSegments.isEmpty) return null;
+
+  for (final segment in scopedSegments) {
+    if (segment == 'ui' || _nonUiOwnerDirectories.contains(segment)) {
+      return null;
+    }
+    if (_uiSubfolderDirectories.contains(segment)) {
+      return segment;
+    }
+  }
+
+  return null;
+}
+
+/// Returns `true` if [uri] points to a file inside `pages/` or `screens/`.
+bool isPageLibraryUri(Uri uri) {
+  final segments = uri.pathSegments;
+  if (segments.length < 2) return false;
+
+  final directorySegments = segments.sublist(0, segments.length - 1);
+  return directorySegments.any(_pageDirectories.contains);
 }

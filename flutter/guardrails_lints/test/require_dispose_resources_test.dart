@@ -37,13 +37,29 @@ class Timer {
   Timer(Duration duration, void Function() callback);
   void cancel() {}
 }
+
+class ValueNotifier<T> extends ChangeNotifier {
+  T value;
+  ValueNotifier(this.value);
+}
+
+abstract class Command<T> extends ChangeNotifier {
+  void addListener(void Function() listener) {}
+  void removeListener(void Function() listener) {}
+}
+
+class Command0<T> extends Command<T> {
+  Command0(Future<T> Function() action);
+}
+
+class Command1<T, A> extends Command<T> {
+  Command1(Future<T> Function(A) action);
+}
 ''');
   }
 
   Future<void> test_properlyDisposedAndInjectedResources_areValid() async {
-    final file = newFile(
-      '$testPackageLibPath/pages/login/login_view_model.dart',
-      '''
+    final file = newFile('$testPackageLibPath/pages/login/login_view_model.dart', '''
 import 'dart:async' hide Timer;
 
 import 'package:test/fake_flutter.dart';
@@ -92,8 +108,7 @@ class _LoginWidgetState extends State<LoginWidget> {
     super.dispose();
   }
 }
-''',
-    );
+''');
     await assertNoDiagnosticsInFile(file.path);
   }
 
@@ -123,20 +138,61 @@ class _FormState extends State<Object> {
   }
 }
 ''';
-    final file = newFile(
-      '$testPackageLibPath/pages/order/order_page.dart',
-      content,
-    );
+    final file = newFile('$testPackageLibPath/pages/order/order_page.dart', content);
 
     await assertDiagnosticsInFile(file.path, [
-      lint(
-        content.indexOf('_cartSub;'),
-        '_cartSub'.length,
-      ),
-      lint(
-        content.indexOf('_focusNode ='),
-        '_focusNode'.length,
-      ),
+      lint(content.indexOf('_cartSub;'), '_cartSub'.length),
+      lint(content.indexOf('_focusNode ='), '_focusNode'.length),
+    ]);
+  }
+
+  Future<void> test_disposedCommandsAndValueNotifier_areValid() async {
+    final file = newFile('$testPackageLibPath/ui/pages/orders/orders_view_model.dart', '''
+import 'package:test/fake_flutter.dart';
+
+class OrdersViewModel extends ChangeNotifier {
+  late final Command0<void> loadCommand = Command0(_load)
+    ..addListener(_onChanged);
+  late final Command1<void, String> submitCommand = Command1(_submit);
+  final ValueNotifier<int> counter = ValueNotifier<int>(0);
+
+  void _onChanged() {}
+  Future<void> _load() async {}
+  Future<void> _submit(String id) async {}
+
+  @override
+  void dispose() {
+    loadCommand
+      ..removeListener(_onChanged)
+      ..dispose();
+    submitCommand.dispose();
+    counter.dispose();
+    super.dispose();
+  }
+}
+''');
+    await assertNoDiagnosticsInFile(file.path);
+  }
+
+  Future<void> test_undisposedCommandsAndValueNotifier_reportLint() async {
+    final content = '''
+import 'package:test/fake_flutter.dart';
+
+class OrdersViewModel extends ChangeNotifier {
+  late final Command0<void> loadCommand = Command0(_load);
+  late final Command1<void, String> submitCommand = Command1(_submit);
+  final ValueNotifier<int> counter = ValueNotifier<int>(0);
+
+  Future<void> _load() async {}
+  Future<void> _submit(String id) async {}
+}
+''';
+    final file = newFile('$testPackageLibPath/ui/pages/orders/orders_view_model.dart', content);
+
+    await assertDiagnosticsInFile(file.path, [
+      lint(content.indexOf('loadCommand ='), 'loadCommand'.length),
+      lint(content.indexOf('submitCommand ='), 'submitCommand'.length),
+      lint(content.indexOf('counter ='), 'counter'.length),
     ]);
   }
 }

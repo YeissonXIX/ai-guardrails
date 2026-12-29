@@ -1,6 +1,6 @@
 ## Widgets & UI Components (`ui/widgets/`)
 
-Reusable Flutter widgets (`ui/widgets/` or `widgets/`) and domain-scoped sub-widgets (`ui/pages/<domain>/widgets/`). Follows `core/AGENTS.md` and `core/ui/AGENTS.md`.
+Reusable Flutter widgets (`ui/widgets/`) and domain-scoped sub-widgets (`ui/pages/<domain>/widgets/`). Follows `core/AGENTS.md` and `core/ui/AGENTS.md`.
 
 ### Flutter Widget State & Construction
 
@@ -17,15 +17,16 @@ Reusable Flutter widgets (`ui/widgets/` or `widgets/`) and domain-scoped sub-wid
 ### Canonical Reference
 
 ```dart
-// Return the full widget per branch instead of duplicating conditions across label & onPressed
-class _FooActionButton extends StatelessWidget {
+// Shared prop-driven widget: return the full widget per branch instead of duplicating conditions across label & onPressed
+class FooActionButton extends StatelessWidget {
   final bool hasPendingChanges;
   final FooMode mode;
   final VoidCallback onConfirmChanges;
   final VoidCallback onRunStandard;
   final VoidCallback onRunExpress;
 
-  const _FooActionButton({
+  const FooActionButton({
+    super.key,
     required this.hasPendingChanges,
     required this.mode,
     required this.onConfirmChanges,

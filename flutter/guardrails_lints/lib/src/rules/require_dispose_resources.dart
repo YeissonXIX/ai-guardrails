@@ -11,8 +11,9 @@ import '../utils/target_layer_path.dart';
 /// Enforces that internally-owned disposable resources (`StreamSubscription`,
 /// `StreamController`, `Timer`, `TextEditingController`, `FocusNode`,
 /// `ScrollController`, `AnimationController`, `TabController`,
-/// `PageController`) declared as fields on `State` subclasses or `*ViewModel` /
-/// `*Coordinator` classes are cleaned up in `dispose()`.
+/// `PageController`, `ValueNotifier`, `Command`, `Command0`, `Command1`)
+/// declared as fields on `State` subclasses or `*ViewModel` / `*Coordinator`
+/// classes are cleaned up in `dispose()`.
 class RequireDisposeResources extends AnalysisRule {
   static const LintCode code = LintCode(
     'require_dispose_resources',
@@ -32,13 +33,13 @@ class RequireDisposeResources extends AnalysisRule {
     'AnimationController': 'dispose',
     'TabController': 'dispose',
     'PageController': 'dispose',
+    'ValueNotifier': 'dispose',
+    'Command': 'dispose',
+    'Command0': 'dispose',
+    'Command1': 'dispose',
   };
 
-  static const Set<String> _cleanupMethodNames = {
-    'dispose',
-    'cancel',
-    'close',
-  };
+  static const Set<String> _cleanupMethodNames = {'dispose', 'cancel', 'close'};
 
   RequireDisposeResources()
     : super(
@@ -53,10 +54,7 @@ class RequireDisposeResources extends AnalysisRule {
   DiagnosticCode get diagnosticCode => code;
 
   @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
+  void registerNodeProcessors(RuleVisitorRegistry registry, RuleContext context) {
     if (!context.isInLibDir || context.isInTestDirectory) return;
 
     final visitor = _Visitor(this, context);
@@ -85,6 +83,12 @@ class RequireDisposeResources extends AnalysisRule {
     if (name != null && _disposableTypeCleanupMethods.containsKey(name)) {
       return name;
     }
+    for (final supertype in type.element.allSupertypes) {
+      final superName = supertype.element.name;
+      if (superName == 'Command' || superName == 'ValueNotifier') {
+        return name ?? superName;
+      }
+    }
     return null;
   }
 }
@@ -97,8 +101,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   @override
   void visitClassDeclaration(ClassDeclaration node) {
-    final unitPath =
-        context.currentUnit?.file.path ?? context.definingUnit.file.path;
+    final unitPath = context.currentUnit?.file.path ?? context.definingUnit.file.path;
     if (isGeneratedDartFile(unitPath)) return;
     if (node.abstractKeyword != null) return;
     if (!RequireDisposeResources._isTargetClass(node)) return;
@@ -177,10 +180,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     final disposeMethod = methodsByName['dispose'];
     if (disposeMethod != null) {
       final calledPrivateHelpers = <String>{};
-      final collector = _DisposeCallCollector(
-        disposedFields,
-        calledPrivateHelpers,
-      );
+      final collector = _DisposeCallCollector(disposedFields, calledPrivateHelpers);
       disposeMethod.body.accept(collector);
 
       for (final helperName in calledPrivateHelpers) {
@@ -195,17 +195,10 @@ class _Visitor extends SimpleAstVisitor<void> {
     for (final entry in ownedFields.entries) {
       if (disposedFields.contains(entry.key)) continue;
       final expectedCleanup =
-          RequireDisposeResources._disposableTypeCleanupMethods[
-              entry.value.typeName] ??
-          'dispose';
+          RequireDisposeResources._disposableTypeCleanupMethods[entry.value.typeName] ?? 'dispose';
       rule.reportAtToken(
         entry.value.node.name,
-        arguments: [
-          entry.key,
-          entry.value.typeName,
-          className,
-          expectedCleanup,
-        ],
+        arguments: [entry.key, entry.value.typeName, className, expectedCleanup],
       );
     }
   }
@@ -268,8 +261,7 @@ class _DisposeCallCollector extends RecursiveAstVisitor<void> {
       } else if (target is PrefixedIdentifier && target.prefix.name == 'this') {
         disposedFields.add(target.identifier.name);
       }
-    } else if ((target == null || target is ThisExpression) &&
-        methodName.startsWith('_')) {
+    } else if ((target == null || target is ThisExpression) && methodName.startsWith('_')) {
       calledPrivateHelpers.add(methodName);
     }
 

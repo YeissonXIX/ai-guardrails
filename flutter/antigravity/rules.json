@@ -103,13 +103,16 @@
     "globs": [
       "lib/ui/helpers/**/*.dart",
       "lib/**/ui/helpers/**/*.dart",
-      "lib/helpers/**/*.dart"
+      "lib/helpers/**/*.dart",
+      "lib/**/helpers/**/*.dart"
     ],
     "description": "Flutter reusable UI helper classes and domain-to-UI display extensions for ui/helpers/."
   },
   "ui/pages/AGENTS.md": {
     "trigger": "glob",
     "globs": [
+      "lib/ui/pages/**/*.dart",
+      "lib/**/ui/pages/**/*.dart",
       "lib/pages/**/*.dart",
       "lib/**/pages/**/*.dart",
       "lib/screens/**/*.dart",
@@ -150,6 +153,8 @@
   "ui/widgets/AGENTS.md": {
     "trigger": "glob",
     "globs": [
+      "lib/ui/widgets/**/*.dart",
+      "lib/**/ui/widgets/**/*.dart",
       "lib/widgets/**/*.dart",
       "lib/**/widgets/**/*.dart"
     ],

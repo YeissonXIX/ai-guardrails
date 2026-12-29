@@ -38,7 +38,7 @@ class AppRouter {
                 create: (_) => FooDetailsViewModel(
                   dependencies.fooRepository,
                   dependencies.barRepository,
-                )..loadFoo(fooId),
+                )..loadFooCommand.execute(fooId),
                 child: const FooDetailsPage(),
               );
             },

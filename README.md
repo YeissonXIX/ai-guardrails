@@ -33,7 +33,7 @@ guard install --antigravity --flutter
 This will:
 1. Resolve the latest SemVer tag on GitHub (or use `--ref <tag>` to pin a specific version).
 2. Install universal `core/` rules flat inside `.agents/rules/guardrails-core*.md` with Antigravity `trigger: always_on` frontmatter.
-3. With `--flutter`, install all Flutter rules flat inside `.agents/rules/guardrails-flutter*.md` (`trigger: always_on` for format/lint verification and `trigger: glob` matching each layer anywhere under `lib/` — flat `lib/pages/`, modular `lib/modules/app/pages/`, or feature-first `lib/features/*/pages/`), without creating folders inside `lib/` or modifying your root `AGENTS.md`.
+3. With `--flutter`, install all Flutter rules flat inside `.agents/rules/guardrails-flutter*.md` (`trigger: always_on` for format/lint verification and `trigger: glob` matching each layer anywhere under `lib/` — flat `lib/ui/pages/`, modular `lib/modules/app/ui/pages/`, or feature-first `lib/features/*/ui/pages/`), without creating folders inside `lib/` or modifying your root `AGENTS.md`.
 4. With `--flutter`, merge an inline Antigravity `Stop` hook (`"guardrails-flutter-verify"`) into `.agents/hooks.json` (preserving any custom hooks) that runs `dart format .` and `dart analyze --fatal-warnings` once at the end of a turn.
 5. With `--flutter`, add or update `flutter_guardrails_lints` under `plugins:` in `analysis_options.yaml` pinned to the exact same tag.
 6. Save installed state (tag, agents, frameworks, managed files, and managed hooks) to `.agents/.guardrails.lock`.
@@ -61,6 +61,6 @@ guard update
 - `core/` — Universal rules (Result pattern, naming, member ordering, Clean Architecture, UI principles).
 - `flutter/architecture_guardrails/` — Flutter layer-by-layer guides and canonical examples.
 - `flutter/antigravity/` — Antigravity-specific Flutter config loaded with `--antigravity --flutter` (`rules.json` glob/trigger metadata and `hooks.json` end-of-turn `dart format` + `dart analyze` `Stop` hook).
-- `flutter/guardrails_lints/` — Custom Dart `analysis_server_plugin` enforcing 54 architectural rules statically.
+- `flutter/guardrails_lints/` — Custom Dart `analysis_server_plugin` enforcing 56 architectural rules statically.
 - `bin/guard` — Standalone CLI to install and update guardrails in target projects.
 - `scripts/install-cli.sh` — One-line global installer for `guard`.

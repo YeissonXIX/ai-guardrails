@@ -30,17 +30,26 @@ class Button extends Widget {
   Button({this.onPressed, this.builder});
 }
 
+class Command0<T> {
+  bool get running => false;
+  Future<void> execute() async {}
+}
+
+class TextValue {
+  String normalize() => '';
+}
+
 class OrderViewModel {
   bool get isLoading => false;
+  final TextValue name = TextValue();
+  final Command0<void> submitCommand = Command0<void>();
   void submit() {}
 }
 ''');
   }
 
   Future<void> test_readInCallbackAndWatchInBuilder_areValid() async {
-    final file = newFile(
-      '$testPackageLibPath/pages/order/order_page.dart',
-      '''
+    final file = newFile('$testPackageLibPath/pages/order/order_page.dart', '''
 import 'package:test/fake_flutter.dart';
 
 class OrderPage {
@@ -56,8 +65,7 @@ class OrderPage {
     );
   }
 }
-''',
-    );
+''');
     await assertNoDiagnosticsInFile(file.path);
   }
 
@@ -86,27 +94,65 @@ class BadOrderPage {
   }
 }
 ''';
-    final file = newFile(
-      '$testPackageLibPath/pages/order/bad_order_page.dart',
-      content,
-    );
+    final file = newFile('$testPackageLibPath/pages/order/bad_order_page.dart', content);
 
     await assertDiagnosticsInFile(file.path, [
       lint(
         content.indexOf('context.watch<OrderViewModel>()', content.indexOf('onPressed: ()')),
         'context.watch<OrderViewModel>()'.length,
       ),
-      lint(
-        content.indexOf('viewModel.submit()'),
-        'viewModel.submit()'.length,
-      ),
-      lint(
-        content.indexOf('viewModel.submit)'),
-        'viewModel.submit'.length,
-      ),
+      lint(content.indexOf('viewModel.submit()'), 'viewModel.submit()'.length),
+      lint(content.indexOf('viewModel.submit)'), 'viewModel.submit'.length),
       lint(
         content.indexOf('context.select<OrderViewModel, bool>((vm) => vm.isLoading)'),
         'context.select<OrderViewModel, bool>((vm) => vm.isLoading)'.length,
+      ),
+    ]);
+  }
+
+  Future<void> test_commandExecuteViaWatchedViewModel_reportsLintAndReadIsValid() async {
+    final content = '''
+import 'package:test/fake_flutter.dart';
+
+class CommandOrderPage {
+  Widget buildValid(BuildContext context) {
+    final viewModel = context.watch<OrderViewModel>();
+    return Button(
+      onPressed: viewModel.submitCommand.running
+          ? null
+          : () {
+              final normalized = viewModel.name.normalize();
+              assert(normalized.isEmpty);
+              context.read<OrderViewModel>().submitCommand.execute();
+            },
+    );
+  }
+
+  Widget buildBadCallback(BuildContext context) {
+    final viewModel = context.watch<OrderViewModel>();
+    return Button(
+      onPressed: () => viewModel.submitCommand.execute(),
+    );
+  }
+
+  Widget buildBadTearOff(BuildContext context) {
+    final viewModel = context.watch<OrderViewModel>();
+    return Button(
+      onPressed: viewModel.submitCommand.execute,
+    );
+  }
+}
+''';
+    final file = newFile('$testPackageLibPath/ui/pages/order/command_order_page.dart', content);
+
+    await assertDiagnosticsInFile(file.path, [
+      lint(
+        content.indexOf('viewModel.submitCommand.execute()'),
+        'viewModel.submitCommand.execute()'.length,
+      ),
+      lint(
+        content.indexOf('viewModel.submitCommand.execute,'),
+        'viewModel.submitCommand.execute'.length,
       ),
     ]);
   }

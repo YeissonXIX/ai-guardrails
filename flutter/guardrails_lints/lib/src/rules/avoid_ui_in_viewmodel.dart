@@ -68,10 +68,7 @@ class AvoidUiInViewModel extends AnalysisRule {
   DiagnosticCode get diagnosticCode => code;
 
   @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
+  void registerNodeProcessors(RuleVisitorRegistry registry, RuleContext context) {
     if (!context.isInLibDir || context.isInTestDirectory) return;
 
     final visitor = _Visitor(this, context);
@@ -82,10 +79,7 @@ class AvoidUiInViewModel extends AnalysisRule {
     registry.addMethodDeclaration(this, visitor);
   }
 
-  static bool _isForbiddenImportUri(
-    String uriString, {
-    String? currentPackageName,
-  }) {
+  static bool _isForbiddenImportUri(String uriString, {String? currentPackageName}) {
     if (_forbiddenFlutterImportUris.contains(uriString)) return true;
     if (uriString.startsWith('package:go_router/')) return true;
 
@@ -106,8 +100,7 @@ class AvoidUiInViewModel extends AnalysisRule {
       return false;
     }
 
-    if (directorySegments.contains('theme') ||
-        directorySegments.contains('widgets')) {
+    if (directorySegments.contains('theme') || directorySegments.contains('widgets')) {
       return true;
     }
 
@@ -157,8 +150,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   _Visitor(this.rule, this.context);
 
-  String get _unitPath =>
-      context.currentUnit?.file.path ?? context.definingUnit.file.path;
+  String get _unitPath => context.currentUnit?.file.path ?? context.definingUnit.file.path;
 
   bool get _isGenerated => isGeneratedDartFile(_unitPath);
 
@@ -180,9 +172,7 @@ class _Visitor extends SimpleAstVisitor<void> {
     final classes = unit.declarations.whereType<ClassDeclaration>().toList();
     if (classes.isEmpty) return false;
 
-    return classes.every(
-      (c) => isViewModelClassName(c.namePart.typeName.lexeme),
-    );
+    return classes.every((c) => isViewModelClassName(c.namePart.typeName.lexeme));
   }
 
   ClassDeclaration? _enclosingViewModelClass(AstNode node) {
@@ -269,15 +259,13 @@ class _Visitor extends SimpleAstVisitor<void> {
     if (enclosingClass == null) return;
 
     final returnType = node.declaredFragment?.element.returnType;
-    final forbiddenReturn = AvoidUiInViewModel._findForbiddenUiTypeName(
-      returnType,
-    );
+    final forbiddenReturn = AvoidUiInViewModel._findForbiddenUiTypeName(returnType);
     if (forbiddenReturn != null) {
       rule.reportAtNode(
         node.returnType ?? node,
         arguments: [
           "ViewModel member '${node.name.lexeme}' must not expose UI type '$forbiddenReturn'.",
-          "Expose pure domain enums or data and map them to icons, colors, or widgets inside 'widgets/'.",
+          "Expose pure domain enums or data and map them to icons, colors, or widgets inside 'ui/helpers/' or 'ui/widgets/'.",
         ],
       );
     }

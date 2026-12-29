@@ -1,7 +1,8 @@
 ## UI Helpers (`ui/helpers/`)
 
-Reusable presentation utilities shared across UI screens and widgets that depend on domain models and/or Flutter UI (`ui/helpers/` or `helpers/`). Follows `core/AGENTS.md` and `core/ui/AGENTS.md`.
+Reusable presentation utilities shared across UI screens and widgets that depend on domain models and/or Flutter UI (`ui/helpers/`). Follows `core/AGENTS.md` and `core/ui/AGENTS.md`.
 
+- **Reuse threshold (create only when shared across 2+ pages):** Create a file in `ui/helpers/` **only** when that presentation logic or display mapper is used in **more than one page** (or clearly reused across screens). In most cases, keep single-page display mappings and UI helpers private inside the file where they are needed, and extract to `ui/helpers/` only when reuse across pages is actually required.
 - **When to use `ui/helpers/` vs `utils/` vs `ui/widgets/`:**
   - Put **pure, domain-agnostic** utilities (currency, dates, `Result<T>`, parsing) in `utils/`.
   - Put **visual UI components** (`StatelessWidget` / `StatefulWidget`) in `ui/widgets/`.

@@ -1,6 +1,6 @@
 ## Service Models (`data/services/models/`)
 
-Dart DTO contracts (`*Response` / `*Request`). Follows `core/architecture/AGENTS.md`.
+Dart DTO contracts (`*Response` / `*Request`) kept strictly separate from `domain/models/`. Follows `core/architecture/AGENTS.md`.
 
 - **`*Response`:** `final` fields, `const` default constructor, and `factory XResponse.fromJson(Map<String, dynamic> json)`.
 - **`*Request`:** action-named (`Create*Request`, `Update*Request`), `final` fields, `const` default constructor, and `Map<String, dynamic> toJson()`.

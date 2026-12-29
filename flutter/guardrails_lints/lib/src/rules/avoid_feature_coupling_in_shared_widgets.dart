@@ -35,10 +35,7 @@ class AvoidFeatureCouplingInSharedWidgets extends AnalysisRule {
   DiagnosticCode get diagnosticCode => code;
 
   @override
-  void registerNodeProcessors(
-    RuleVisitorRegistry registry,
-    RuleContext context,
-  ) {
+  void registerNodeProcessors(RuleVisitorRegistry registry, RuleContext context) {
     if (!context.isInLibDir || context.isInTestDirectory) return;
 
     final visitor = _Visitor(this, context);
@@ -98,8 +95,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
   _Visitor(this.rule, this.context);
 
-  String get _unitPath =>
-      context.currentUnit?.file.path ?? context.definingUnit.file.path;
+  String get _unitPath => context.currentUnit?.file.path ?? context.definingUnit.file.path;
 
   bool get _isSharedWidget {
     final path = _unitPath;
@@ -127,15 +123,12 @@ class _Visitor extends SimpleAstVisitor<void> {
     final uriString = node.uri.stringValue;
     if (uriString == null || uriString.isEmpty) return;
 
-    if (isForbiddenSharedWidgetImportUri(
-      uriString,
-      currentPackageName: _currentPackageName,
-    )) {
+    if (isForbiddenSharedWidgetImportUri(uriString, currentPackageName: _currentPackageName)) {
       rule.reportAtNode(
         node.uri,
         arguments: [
           "Shared widget file in 'widgets/' must not import feature or domain-logic file '$uriString'.",
-          "Pass data and callbacks via constructor parameters instead, or move feature-specific widgets under 'pages/<domain>/widgets/'.",
+          "Pass data and callbacks via constructor parameters instead, or move feature-specific widgets under 'ui/pages/<domain>/widgets/'.",
         ],
       );
     }
@@ -153,17 +146,14 @@ class _Visitor extends SimpleAstVisitor<void> {
 
     final enclosingClass = node.thisOrAncestorOfType<ClassDeclaration>();
     if (enclosingClass == null ||
-        !AvoidFeatureCouplingInSharedWidgets._isWidgetOrStateClass(
-          enclosingClass,
-        )) {
+        !AvoidFeatureCouplingInSharedWidgets._isWidgetOrStateClass(enclosingClass)) {
       return;
     }
 
     final className = enclosingClass.namePart.typeName.lexeme;
     for (final variable in node.fields.variables) {
       final type = variable.declaredFragment?.element.type;
-      final forbidden = AvoidFeatureCouplingInSharedWidgets
-          ._findRepositoryOrUseCaseTypeName(type);
+      final forbidden = AvoidFeatureCouplingInSharedWidgets._findRepositoryOrUseCaseTypeName(type);
       if (forbidden != null) {
         rule.reportAtNode(
           node.fields,
@@ -183,9 +173,7 @@ class _Visitor extends SimpleAstVisitor<void> {
 
     final enclosingClass = node.thisOrAncestorOfType<ClassDeclaration>();
     if (enclosingClass == null ||
-        !AvoidFeatureCouplingInSharedWidgets._isWidgetOrStateClass(
-          enclosingClass,
-        )) {
+        !AvoidFeatureCouplingInSharedWidgets._isWidgetOrStateClass(enclosingClass)) {
       return;
     }
 
@@ -194,8 +182,7 @@ class _Visitor extends SimpleAstVisitor<void> {
       if (parameter is FieldFormalParameter) continue;
 
       final type = parameter.declaredFragment?.element.type;
-      final forbidden = AvoidFeatureCouplingInSharedWidgets
-          ._findRepositoryOrUseCaseTypeName(type);
+      final forbidden = AvoidFeatureCouplingInSharedWidgets._findRepositoryOrUseCaseTypeName(type);
       if (forbidden != null) {
         rule.reportAtNode(
           parameter,
