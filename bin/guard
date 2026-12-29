@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-readonly GUARD_CLI_VERSION="1.0.0"
+readonly GUARD_CLI_VERSION="2.0.0"
 readonly DEFAULT_REPO="YeissonXIX/ai-guardrails"
 readonly GUARD_REPO="${GUARD_REPO:-$DEFAULT_REPO}"
 readonly LOCK_FILE=".agents/.guardrails.lock"
-readonly ROOT_AGENTS_FILE="AGENTS.md"
+readonly HOOKS_FILE=".agents/hooks.json"
 readonly ANALYSIS_OPTIONS_FILE="analysis_options.yaml"
 
 _GUARD_TMP_DIR=""
@@ -18,27 +18,35 @@ trap cleanup_tmp EXIT
 
 usage() {
   cat <<'EOF'
-guard - Install and update AI guardrails (AGENTS.md + linter config) in any project.
+guard - Install and update AI guardrails rules and linter config in any project.
 
 Usage:
-  guard install [--flutter | --<framework>] [--ref <tag>]
-  guard update  [--ref <tag>] [--force]
+  guard install --antigravity [--flutter | --<framework>] [--ref <tag>]
+  guard update  [--antigravity] [--flutter | --<framework>] [--ref <tag>] [--force]
   guard help | --help | --version
 
 Commands:
-  install   Install core/ into .agents/core/, update AGENTS.md pointer block,
-            and (with --flutter or another framework) install layer AGENTS.md files
-            and configure linter plugins.
+  install   Install core/ rules into .agents/rules/ for the selected agent
+            (required: --antigravity) and, with --flutter or another framework,
+            install glob-scoped layer rules into .agents/rules/ and configure
+            linter plugins without creating folders in lib/ or editing AGENTS.md.
   update    Update installed guardrails to the latest SemVer tag (or --ref <tag>),
-            preserving previously selected frameworks from .agents/.guardrails.lock.
+            preserving previously selected agents and frameworks from
+            .agents/.guardrails.lock.
 
-Options:
-  --flutter        Install Flutter layer AGENTS.md into lib/ and configure
+Agent Options (at least one required for install):
+  --antigravity    Install flat Antigravity rules into .agents/rules/ with YAML
+                   frontmatter triggers (always_on for core, glob for layers).
+
+Framework Options:
+  --flutter        Install Flutter layer rules into .agents/rules/ and configure
                    flutter_guardrails_lints in analysis_options.yaml.
   --<framework>    Install another framework's architecture_guardrails/ if present
-                   in the repository (e.g. --react -> src/).
+                   in the repository.
+
+General Options:
   --ref <ref>      Pin a specific tag or branch instead of the latest SemVer tag.
-  --force          (update) Re-apply files even if already on the target version.
+  -f, --force      (update) Re-apply files even if already on the target version.
   -h, --help       Show this help message.
   -v, --version    Show CLI version.
 
@@ -59,6 +67,11 @@ info() {
 
 require_cmd() {
   command -v "$1" >/dev/null 2>&1 || die "Required command '$1' not found in PATH."
+}
+
+join_csv() {
+  local IFS=","
+  printf '%s' "$*"
 }
 
 resolve_latest_tag() {
@@ -162,10 +175,10 @@ preflight_validate_lock() {
   local mode="$1"
   local force="$2"
   local target_ref="$3"
-  shift 3
-  local frameworks=("$@")
+  local agents_csv="$4"
+  local frameworks_csv="$5"
 
-  python3 - "$mode" "$LOCK_FILE" "$GUARD_REPO" "$target_ref" "$force" ${frameworks[@]+"${frameworks[@]}"} <<'PY'
+  python3 - "$mode" "$LOCK_FILE" "$GUARD_REPO" "$target_ref" "$force" "$agents_csv" "$frameworks_csv" <<'PY'
 from __future__ import annotations
 
 import json
@@ -179,15 +192,27 @@ lock_path = Path(sys.argv[2])
 repo = sys.argv[3]
 target_ref = sys.argv[4]
 force = sys.argv[5] == "1"
-req_frameworks = sys.argv[6:]
+req_agents = [a for a in sys.argv[6].split(",") if a]
+req_frameworks = [f for f in sys.argv[7].split(",") if f]
+
+SUPPORTED_AGENTS = {"antigravity"}
 
 def die(msg: str) -> None:
     print(f"guard: error: {msg}", file=sys.stderr)
     sys.exit(1)
 
+for agent in req_agents:
+    if agent not in SUPPORTED_AGENTS:
+        supported = ", ".join(f"--{a}" for a in sorted(SUPPORTED_AGENTS))
+        die(f"Unsupported agent '--{agent}'. Supported agents: {supported}")
+
+if mode == "install" and not req_agents:
+    supported = ", ".join(f"--{a}" for a in sorted(SUPPORTED_AGENTS))
+    die(f"Missing required agent flag. Supported agents: {supported}. Run 'guard --help' for usage.")
+
 if not lock_path.exists():
     if mode == "update":
-        die(f"No {lock_path} found in this project. Run 'guard install' first.")
+        die(f"No {lock_path} found in this project. Run 'guard install --antigravity' first.")
     sys.exit(0)
 
 try:
@@ -198,31 +223,55 @@ except Exception as exc:
 if not isinstance(data, dict):
     die(f"Invalid {lock_path}: expected a JSON object.")
 
+existing_agents = data.get("agents", [])
 existing_fw = data.get("frameworks", [])
 managed_files = data.get("managed_files", [])
+managed_hooks = data.get("managed_hooks", [])
+
+if not isinstance(existing_agents, list) or not all(isinstance(x, str) for x in existing_agents):
+    die(f"Invalid {lock_path}: 'agents' must be a list of strings.")
 if not isinstance(existing_fw, list) or not all(isinstance(x, str) for x in existing_fw):
     die(f"Invalid {lock_path}: 'frameworks' must be a list of strings.")
 if not isinstance(managed_files, list) or not all(isinstance(x, str) for x in managed_files):
     die(f"Invalid {lock_path}: 'managed_files' must be a list of strings.")
+if not isinstance(managed_hooks, list) or not all(isinstance(x, str) for x in managed_hooks):
+    die(f"Invalid {lock_path}: 'managed_hooks' must be a list of strings.")
+
+for agent in existing_agents:
+    if agent not in SUPPORTED_AGENTS:
+        supported = ", ".join(f"--{a}" for a in sorted(SUPPORTED_AGENTS))
+        die(f"Unsupported agent '{agent}' in {lock_path}. Supported agents: {supported}")
 
 for rel in managed_files:
     if not rel or os.path.isabs(rel):
         die(f"Unsafe path in {lock_path}: {rel!r}")
     norm = posixpath.normpath(rel.replace("\\", "/"))
-    if norm in ("", ".") or norm == ".." or norm.startswith("../"):
+    if norm in ("", ".") or norm == ".." or norm.startswith("../") or norm.startswith("/"):
         die(f"Path escapes project root in {lock_path}: {rel!r}")
 
-if mode == "update" and not force and target_ref:
-    merged_fw = list(existing_fw)
-    for fw in req_frameworks:
-        if fw not in merged_fw:
-            merged_fw.append(fw)
-    if (
-        data.get("ref") == target_ref
-        and data.get("repo") == repo
-        and existing_fw == merged_fw
-    ):
-        print("UP_TO_DATE")
+if mode == "update":
+    merged_agents = list(existing_agents)
+    for agent in req_agents:
+        if agent not in merged_agents:
+            merged_agents.append(agent)
+    if not merged_agents:
+        die(
+            f"Existing {lock_path} has no agent configured (legacy format). "
+            "Re-run with '--antigravity' (e.g. 'guard update --antigravity')."
+        )
+
+    if not force and target_ref:
+        merged_fw = list(existing_fw)
+        for fw in req_frameworks:
+            if fw not in merged_fw:
+                merged_fw.append(fw)
+        if (
+            data.get("ref") == target_ref
+            and data.get("repo") == repo
+            and existing_agents == merged_agents
+            and existing_fw == merged_fw
+        ):
+            print("UP_TO_DATE")
 PY
 }
 
@@ -231,17 +280,16 @@ run_apply() {
   local source_dir="$2"
   local ref="$3"
   local force="$4"
-  shift 4
-  local frameworks=("$@")
+  local agents_csv="$5"
+  local frameworks_csv="$6"
 
-  python3 - "$mode" "$source_dir" "$GUARD_REPO" "$ref" "$force" "$LOCK_FILE" "$ROOT_AGENTS_FILE" "$ANALYSIS_OPTIONS_FILE" ${frameworks[@]+"${frameworks[@]}"} <<'PY'
+  python3 - "$mode" "$source_dir" "$GUARD_REPO" "$ref" "$force" "$LOCK_FILE" "$HOOKS_FILE" "$ANALYSIS_OPTIONS_FILE" "$agents_csv" "$frameworks_csv" <<'PY'
 from __future__ import annotations
 
 import json
 import os
 import posixpath
 import re
-import shutil
 import sys
 from pathlib import Path
 
@@ -251,11 +299,15 @@ repo = sys.argv[3]
 ref = sys.argv[4]
 force = sys.argv[5] == "1"
 lock_path = Path(sys.argv[6])
-root_agents_path = Path(sys.argv[7])
+hooks_path = Path(sys.argv[7])
 analysis_options_path = Path(sys.argv[8])
-requested_frameworks = sys.argv[9:]
+requested_agents = [a for a in sys.argv[9].split(",") if a]
+requested_frameworks = [f for f in sys.argv[10].split(",") if f]
 
 cwd = Path.cwd().resolve()
+
+SUPPORTED_AGENTS = {"antigravity"}
+VALID_TRIGGERS = {"always_on", "glob", "model_decision", "manual"}
 
 def die(msg: str) -> None:
     print(f"guard: error: {msg}", file=sys.stderr)
@@ -265,7 +317,7 @@ def normalize_rel_path(rel: str) -> str:
     if not rel or os.path.isabs(rel):
         die(f"Unsafe path in lockfile: {rel!r}")
     norm = posixpath.normpath(rel.replace("\\", "/"))
-    if norm in ("", ".") or norm == ".." or norm.startswith("../"):
+    if norm in ("", ".") or norm == ".." or norm.startswith("../") or norm.startswith("/"):
         die(f"Path escapes project root: {rel!r}")
     return norm
 
@@ -273,9 +325,12 @@ def safe_leaf_path(rel: str) -> tuple[str, Path]:
     """Validate relative path without dereferencing the leaf symlink."""
     norm = normalize_rel_path(rel)
     leaf = cwd / norm
-    # Verify no ancestor directory is a broken symlink or escapes cwd.
+    try:
+        leaf.relative_to(cwd)
+    except ValueError:
+        die(f"Path escapes project root: {rel!r}")
     probe = leaf.parent
-    while probe != cwd:
+    while probe != cwd and probe != probe.parent:
         if probe.is_symlink():
             if not probe.exists():
                 die(f"Parent directory is a broken symlink: {probe.relative_to(cwd).as_posix()!r}")
@@ -297,9 +352,96 @@ def write_raw_text(path: Path, text: str) -> None:
     with path.open("w", encoding="utf-8", newline="") as handle:
         handle.write(text)
 
+def strip_frontmatter(raw_text: str) -> str:
+    """Remove leading YAML frontmatter if already present in a source markdown file."""
+    normalized = raw_text.lstrip("\ufeff").replace("\r\n", "\n")
+    match = re.match(r"^---[ \t]*\n(?:.*?\n)??---[ \t]*(?:\n|$)", normalized, flags=re.DOTALL)
+    if match:
+        return normalized[match.end():].lstrip("\n")
+    return normalized.lstrip("\n")
+
+def flat_rule_filename(prefix: str, rel_posix: str) -> str:
+    """Flatten a nested markdown path into a 1-level Antigravity rule filename."""
+    parts = [p for p in rel_posix.split("/") if p]
+    if not parts:
+        die(f"Invalid empty relative rule path for prefix '{prefix}'.")
+    if parts[-1].lower() == "agents.md":
+        parts = parts[:-1]
+    else:
+        stem = parts[-1]
+        if stem.lower().endswith(".md"):
+            stem = stem[:-3]
+        parts = parts[:-1] + [stem]
+
+    slug_parts = ["guardrails", prefix.lower().replace("_", "-")]
+    for part in parts:
+        cleaned = re.sub(r"[^a-z0-9-]+", "-", part.lower().replace("_", "-")).strip("-")
+        if cleaned:
+            slug_parts.append(cleaned)
+    return "-".join(slug_parts) + ".md"
+
+def load_rules_manifest(manifest_path: Path) -> dict[str, dict[str, object]]:
+    if not manifest_path.is_file():
+        return {}
+    try:
+        raw = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        die(f"Failed to parse {manifest_path}: {exc}")
+    if not isinstance(raw, dict):
+        die(f"Invalid {manifest_path}: expected a JSON object.")
+    validated: dict[str, dict[str, object]] = {}
+    for key, val in raw.items():
+        if not isinstance(key, str) or not isinstance(val, dict):
+            die(f"Invalid entry in {manifest_path}: {key!r}")
+        validated[key] = val
+    return validated
+
+def render_antigravity_rule(
+    raw_content: str,
+    meta: dict[str, object] | None,
+    default_trigger: str,
+    fallback_description: str,
+) -> str:
+    body = strip_frontmatter(raw_content)
+    if body and not body.endswith("\n"):
+        body += "\n"
+
+    meta = meta or {}
+    globs = meta.get("globs")
+    trigger = meta.get("trigger")
+    if trigger is None:
+        trigger = "glob" if globs else default_trigger
+    if not isinstance(trigger, str) or trigger not in VALID_TRIGGERS:
+        die(f"Invalid rule trigger {trigger!r}. Expected one of: {', '.join(sorted(VALID_TRIGGERS))}.")
+
+    description = meta.get("description")
+    if description is not None and not isinstance(description, str):
+        die(f"Invalid rule description: expected string, got {type(description).__name__}.")
+    clean_description = description.strip() if isinstance(description, str) else ""
+
+    fm_lines = ["---", f"trigger: {trigger}"]
+
+    if trigger == "glob":
+        if not isinstance(globs, list) or not globs or not all(isinstance(g, str) and g.strip() for g in globs):
+            die("Rule with trigger 'glob' must define a non-empty list of glob strings.")
+        joined_globs = ", ".join(g.strip() for g in globs)
+        fm_lines.append(f"globs: {json.dumps(joined_globs, ensure_ascii=False)}")
+        if clean_description:
+            fm_lines.append(f"description: {json.dumps(clean_description, ensure_ascii=False)}")
+    elif trigger == "model_decision":
+        effective_desc = clean_description or fallback_description
+        fm_lines.append(f"description: {json.dumps(effective_desc, ensure_ascii=False)}")
+    elif clean_description:
+        fm_lines.append(f"description: {json.dumps(clean_description, ensure_ascii=False)}")
+
+    fm_lines.append("---")
+    return "\n".join(fm_lines) + "\n\n" + body
+
 # 1. Read & validate existing lockfile upfront (before any mutation).
 old_lock = None
 old_managed_norm: list[tuple[str, Path]] = []
+old_managed_hooks: list[str] = []
+is_legacy_lock = False
 if lock_path.exists():
     try:
         old_lock = json.loads(lock_path.read_text(encoding="utf-8"))
@@ -307,18 +449,35 @@ if lock_path.exists():
         die(f"Failed to parse {lock_path}: {exc}")
     if not isinstance(old_lock, dict):
         die(f"Invalid {lock_path}: expected a JSON object.")
+    raw_old_agents = old_lock.get("agents", [])
     raw_old_fw = old_lock.get("frameworks", [])
     raw_old_files = old_lock.get("managed_files", [])
+    raw_old_hooks = old_lock.get("managed_hooks", [])
+    if not isinstance(raw_old_agents, list) or not all(isinstance(x, str) for x in raw_old_agents):
+        die(f"Invalid {lock_path}: 'agents' must be a list of strings.")
     if not isinstance(raw_old_fw, list) or not all(isinstance(x, str) for x in raw_old_fw):
         die(f"Invalid {lock_path}: 'frameworks' must be a list of strings.")
     if not isinstance(raw_old_files, list) or not all(isinstance(x, str) for x in raw_old_files):
         die(f"Invalid {lock_path}: 'managed_files' must be a list of strings.")
+    if not isinstance(raw_old_hooks, list) or not all(isinstance(x, str) for x in raw_old_hooks):
+        die(f"Invalid {lock_path}: 'managed_hooks' must be a list of strings.")
+    is_legacy_lock = len(raw_old_agents) == 0
+    old_managed_hooks = list(raw_old_hooks)
     for old_rel in raw_old_files:
         old_managed_norm.append(safe_leaf_path(old_rel))
 
 if mode == "update":
     if old_lock is None:
-        die(f"No {lock_path} found in this project. Run 'guard install' first.")
+        die(f"No {lock_path} found in this project. Run 'guard install --antigravity' first.")
+    agents = list(old_lock.get("agents", []))
+    for agent in requested_agents:
+        if agent not in agents:
+            agents.append(agent)
+    if not agents:
+        die(
+            f"Existing {lock_path} has no agent configured (legacy format). "
+            "Re-run with '--antigravity' (e.g. 'guard update --antigravity')."
+        )
     frameworks = list(old_lock.get("frameworks", []))
     for fw in requested_frameworks:
         if fw not in frameworks:
@@ -327,15 +486,28 @@ if mode == "update":
         not force
         and old_lock.get("ref") == ref
         and old_lock.get("repo") == repo
+        and old_lock.get("agents", []) == agents
         and old_lock.get("frameworks", []) == frameworks
     ):
         print(f"guard: already up to date ({ref}). Use --force to re-apply.")
         sys.exit(0)
 else:
+    agents = []
+    for agent in requested_agents:
+        if agent not in agents:
+            agents.append(agent)
+    if not agents:
+        supported = ", ".join(f"--{a}" for a in sorted(SUPPORTED_AGENTS))
+        die(f"Missing required agent flag. Supported agents: {supported}.")
     frameworks = []
     for fw in requested_frameworks:
         if fw not in frameworks:
             frameworks.append(fw)
+
+for agent in agents:
+    if agent not in SUPPORTED_AGENTS:
+        supported = ", ".join(f"--{a}" for a in sorted(SUPPORTED_AGENTS))
+        die(f"Unsupported agent '--{agent}'. Supported agents: {supported}")
 
 # 2. Validate requested frameworks & source layout upfront.
 available_frameworks = sorted(
@@ -351,110 +523,109 @@ for fw in frameworks:
             f"Unknown framework '--{fw}' in ref '{ref}'. "
             f"Available frameworks: {avail_str}"
         )
+    for agent in agents:
+        if not (source_dir / fw / agent).is_dir():
+            die(f"Framework '--{fw}' in ref '{ref}' is missing the '{fw}/{agent}/' configuration directory.")
 
 core_src = source_dir / "core"
 if not core_src.is_dir():
     die(f"Source ref '{ref}' is missing the 'core/' directory.")
 
-# 3. Collect and validate all destination file paths upfront.
-file_pairs: list[tuple[Path, str, Path]] = []
+# 3. Render and validate all destination rule files and hooks in memory upfront.
+rendered_files: list[tuple[str, Path, str]] = []
+seen_dests: set[str] = set()
+new_hooks_entries: dict[str, object] = {}
 
-for src_file in sorted(core_src.rglob("*.md")):
-    rel = src_file.relative_to(core_src).as_posix()
-    norm, dest_path = safe_leaf_path(f".agents/core/{rel}")
-    file_pairs.append((src_file, norm, dest_path))
+def add_rendered_file(rel_dest: str, content: str) -> None:
+    norm, dest_path = safe_leaf_path(rel_dest)
+    if norm in seen_dests:
+        die(f"Duplicate managed destination path generated: {norm!r}")
+    seen_dests.add(norm)
+    rendered_files.append((norm, dest_path, content))
 
-framework_target_dirs = {
-    "flutter": "lib",
-}
+def load_hooks_manifest(hooks_manifest_path: Path) -> None:
+    if not hooks_manifest_path.is_file():
+        return
+    try:
+        raw_hooks = json.loads(hooks_manifest_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        die(f"Failed to parse hooks manifest {hooks_manifest_path}: {exc}")
+    if not isinstance(raw_hooks, dict):
+        die(f"Invalid hooks manifest {hooks_manifest_path}: expected a JSON object.")
+    for hook_name, hook_cfg in raw_hooks.items():
+        if not isinstance(hook_name, str) or not hook_name.strip() or not isinstance(hook_cfg, dict):
+            die(f"Invalid hook entry {hook_name!r} in {hooks_manifest_path}.")
+        if hook_name in new_hooks_entries:
+            die(f"Duplicate hook name {hook_name!r} across installed frameworks.")
+        new_hooks_entries[hook_name] = hook_cfg
 
-for fw in frameworks:
-    fw_src = source_dir / fw / "architecture_guardrails"
-    target_root = framework_target_dirs.get(fw, "src")
-    for src_file in sorted(fw_src.rglob("*.md")):
-        rel = src_file.relative_to(fw_src).as_posix()
-        norm, dest_path = safe_leaf_path(f"{target_root}/{rel}")
-        file_pairs.append((src_file, norm, dest_path))
-
-new_managed_files = [norm for _, norm, _ in file_pairs]
-new_managed_set = set(new_managed_files)
-
-# 4. Prepare root AGENTS.md content in memory (validates markers before writing anything).
-START_MARKER = "<!-- guard:start -->"
-END_MARKER = "<!-- guard:end -->"
-
-core_files = [p for p in new_managed_files if p.startswith(".agents/core/")]
-block_lines = [
-    START_MARKER,
-    f"## AI Guardrails (`{ref}`)",
-    "",
-    "Before writing or modifying code, read the universal rules in `.agents/core/`:",
-]
-for cf in core_files:
-    block_lines.append(f"- `{cf}`")
-
-if "flutter" in frameworks:
-    block_lines.extend([
-        "",
-        "When working inside a Flutter layer under `lib/`, also read that folder's local `AGENTS.md`",
-        "(e.g. `lib/pages/AGENTS.md`, `lib/widgets/AGENTS.md`, `lib/domain/*/AGENTS.md`,",
-        "`lib/data/*/AGENTS.md`, `lib/router/AGENTS.md`, `lib/theme/AGENTS.md`, `lib/config/AGENTS.md`, `lib/utils/AGENTS.md`).",
-        "Run `dart analyze --fatal-warnings` after edits to verify all `flutter_guardrails_lints` rules pass.",
-    ])
-
-for fw in frameworks:
-    if fw == "flutter":
-        continue
-    target_root = framework_target_dirs.get(fw, "src")
-    block_lines.extend([
-        "",
-        f"When working inside a `{fw}` layer under `{target_root}/`, also read that folder's local `AGENTS.md`.",
-    ])
-
-block_lines.append(END_MARKER)
-
-if root_agents_path.exists():
-    existing_agents = read_raw_text(root_agents_path)
-    agents_nl = detect_newline(existing_agents)
-    start_count = existing_agents.count(START_MARKER)
-    end_count = existing_agents.count(END_MARKER)
-
-    if start_count > 1 or end_count > 1:
-        die(
-            f"Malformed {root_agents_path}: duplicate '{START_MARKER}' or '{END_MARKER}' markers found."
+if "antigravity" in agents:
+    core_agent_dir = core_src / "antigravity"
+    core_manifest = load_rules_manifest(core_agent_dir / "rules.json")
+    for src_file in sorted(core_src.rglob("*.md")):
+        rel = src_file.relative_to(core_src).as_posix()
+        dest_name = flat_rule_filename("core", rel)
+        rendered = render_antigravity_rule(
+            read_raw_text(src_file),
+            core_manifest.get(rel),
+            default_trigger="always_on",
+            fallback_description=f"Universal guardrail rules ({rel}).",
         )
-    if start_count != end_count:
-        die(
-            f"Malformed {root_agents_path}: mismatched '{START_MARKER}' and '{END_MARKER}' markers."
-        )
+        add_rendered_file(f".agents/rules/{dest_name}", rendered)
+    load_hooks_manifest(core_agent_dir / "hooks.json")
 
-    managed_block = agents_nl.join(block_lines) + agents_nl
-    if start_count == 1:
-        start_idx = existing_agents.find(START_MARKER)
-        end_idx = existing_agents.find(END_MARKER)
-        if end_idx < start_idx:
-            die(
-                f"Malformed {root_agents_path}: '{END_MARKER}' appears before '{START_MARKER}'."
+    for fw in frameworks:
+        fw_src = source_dir / fw / "architecture_guardrails"
+        fw_agent_dir = source_dir / fw / "antigravity"
+        fw_manifest = load_rules_manifest(fw_agent_dir / "rules.json")
+        for src_file in sorted(fw_src.rglob("*.md")):
+            rel = src_file.relative_to(fw_src).as_posix()
+            dest_name = flat_rule_filename(fw, rel)
+            layer_label = rel[:-len("/AGENTS.md")] if rel.endswith("/AGENTS.md") else rel
+            rendered = render_antigravity_rule(
+                read_raw_text(src_file),
+                fw_manifest.get(rel),
+                default_trigger="model_decision",
+                fallback_description=f"{fw} architecture guardrail rules for {layer_label}.",
             )
-        end_after = end_idx + len(END_MARKER)
-        trailing_match = re.match(r"[ \t]*(?:\r\n|\n)?", existing_agents[end_after:])
-        if trailing_match:
-            end_after += trailing_match.end()
-        updated_agents = existing_agents[:start_idx] + managed_block + existing_agents[end_after:]
-    else:
-        if not existing_agents:
-            sep = ""
-        elif existing_agents.endswith(agents_nl * 2):
-            sep = ""
-        elif existing_agents.endswith(agents_nl):
-            sep = agents_nl
-        else:
-            sep = agents_nl * 2
-        updated_agents = existing_agents + sep + managed_block
-else:
-    updated_agents = "\n".join(block_lines) + "\n"
+            add_rendered_file(f".agents/rules/{dest_name}", rendered)
+        load_hooks_manifest(fw_agent_dir / "hooks.json")
 
-# 5. Prepare analysis_options.yaml content in memory (validates YAML structure before writing anything).
+new_managed_files = [norm for norm, _, _ in rendered_files]
+new_managed_set = set(new_managed_files)
+new_managed_hooks = list(new_hooks_entries.keys())
+
+# Prepare merged .agents/hooks.json in memory upfront (validates JSON before mutating anything).
+updated_hooks_json: str | None = None
+remove_hooks_file = False
+hooks_status: str | None = None
+if new_hooks_entries or old_managed_hooks:
+    safe_leaf_path(hooks_path.as_posix())
+    existing_hooks: dict[str, object] = {}
+    if hooks_path.exists():
+        try:
+            parsed_hooks = json.loads(hooks_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            die(f"Failed to parse existing {hooks_path}: {exc}")
+        if not isinstance(parsed_hooks, dict):
+            die(f"Invalid {hooks_path}: expected a JSON object.")
+        existing_hooks = dict(parsed_hooks)
+
+    merged_hooks = dict(existing_hooks)
+    for old_hook_name in old_managed_hooks:
+        if old_hook_name not in new_hooks_entries:
+            merged_hooks.pop(old_hook_name, None)
+    for hook_name, hook_cfg in new_hooks_entries.items():
+        merged_hooks[hook_name] = hook_cfg
+
+    if merged_hooks:
+        updated_hooks_json = json.dumps(merged_hooks, indent=2) + "\n"
+        hooks_status = "created" if not hooks_path.exists() else "updated"
+    elif hooks_path.exists() or hooks_path.is_symlink():
+        remove_hooks_file = True
+        hooks_status = "removed"
+
+# 4. Prepare analysis_options.yaml content in memory (validates YAML structure before writing anything).
 def prepare_analysis_options(path: Path, repo_slug: str, target_ref: str) -> tuple[str, str]:
     plugin_name = "flutter_guardrails_lints"
     repo_url = f"https://github.com/{repo_slug}.git"
@@ -705,7 +876,6 @@ def prepare_analysis_options(path: Path, repo_slug: str, target_ref: str) -> tup
                 block_end = content_end_before_trailing_trivia(idx, block_end)
 
             if key_name not in source_keys:
-                # Keep any comments directly preceding this preserved sibling (strip leading blank lines).
                 while pending_comments and is_blank(pending_comments[0]):
                     pending_comments.pop(0)
                 preserved_siblings.extend(pending_comments)
@@ -723,16 +893,27 @@ def prepare_analysis_options(path: Path, repo_slug: str, target_ref: str) -> tup
 updated_analysis_options = None
 analysis_status = None
 if "flutter" in frameworks:
+    safe_leaf_path(analysis_options_path.as_posix())
     updated_analysis_options, analysis_status = prepare_analysis_options(
         analysis_options_path, repo, ref
     )
 
-# 6. All validations passed — now mutate the filesystem cleanly.
-for src_file, norm, dest_path in file_pairs:
+safe_leaf_path(lock_path.as_posix())
+
+# 5. All validations passed — now mutate the filesystem cleanly.
+for norm, dest_path, content in rendered_files:
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     if dest_path.is_symlink():
         dest_path.unlink()
-    shutil.copyfile(src_file, dest_path)
+    write_raw_text(dest_path, content)
+
+if updated_hooks_json is not None:
+    hooks_path.parent.mkdir(parents=True, exist_ok=True)
+    if hooks_path.is_symlink():
+        hooks_path.unlink()
+    write_raw_text(hooks_path, updated_hooks_json)
+elif remove_hooks_file and (hooks_path.is_symlink() or hooks_path.is_file()):
+    hooks_path.unlink()
 
 # Remove stale files from previous lockfile (only files managed by guard, never following symlinks).
 removed_files: list[str] = []
@@ -746,6 +927,8 @@ for old_norm, old_path in old_managed_norm:
         # Clean empty directories inside .agents/ only.
         parent = old_path.parent
         while parent != agents_root and parent != cwd:
+            if parent.is_symlink():
+                break
             try:
                 parent.resolve().relative_to(agents_root)
             except ValueError:
@@ -755,10 +938,6 @@ for old_norm, old_path in old_managed_norm:
             parent.rmdir()
             parent = parent.parent
 
-if root_agents_path.is_symlink():
-    root_agents_path.unlink()
-write_raw_text(root_agents_path, updated_agents)
-
 if updated_analysis_options is not None:
     if analysis_options_path.is_symlink():
         analysis_options_path.unlink()
@@ -766,19 +945,27 @@ if updated_analysis_options is not None:
 
 # Write lockfile.
 lock_path.parent.mkdir(parents=True, exist_ok=True)
+if lock_path.is_symlink():
+    lock_path.unlink()
 lock_data = {
     "repo": repo,
     "ref": ref,
+    "agents": agents,
     "frameworks": frameworks,
     "managed_files": new_managed_files,
+    "managed_hooks": new_managed_hooks,
 }
 lock_path.write_text(json.dumps(lock_data, indent=2) + "\n", encoding="utf-8")
 
 # Print concise summary.
 action = "Updated" if mode == "update" else "Installed"
+agents_label = ", ".join(agents)
 fw_label = ", ".join(frameworks) if frameworks else "core only"
-print(f"guard: {action} {repo}@{ref} ({fw_label})")
-print(f"guard: wrote {len(new_managed_files)} AGENTS.md file(s) and updated {root_agents_path}")
+rule_count = sum(1 for p in new_managed_files if p.startswith(".agents/rules/"))
+print(f"guard: {action} {repo}@{ref} (agent: {agents_label}; rules: {fw_label})")
+print(f"guard: wrote {rule_count} rule file(s) into .agents/rules/")
+if hooks_status:
+    print(f"guard: {hooks_path} ({hooks_status}: {', '.join(new_managed_hooks) if new_managed_hooks else 'none'})")
 if removed_files:
     print(f"guard: removed {len(removed_files)} obsolete file(s): {', '.join(removed_files)}")
 if analysis_status:
@@ -793,6 +980,17 @@ elif (
         f"guard: note: '--flutter' was removed; remove 'flutter_guardrails_lints' "
         f"from {analysis_options_path} manually if no longer needed."
     )
+if is_legacy_lock:
+    root_agents = cwd / "AGENTS.md"
+    if root_agents.is_file():
+        try:
+            if "<!-- guard:start -->" in root_agents.read_text(encoding="utf-8"):
+                print(
+                    "guard: note: root AGENTS.md is no longer managed by guard; "
+                    "you may remove the legacy <!-- guard:start --> ... <!-- guard:end --> block."
+                )
+        except OSError:
+            pass
 print(f"guard: lockfile saved to {lock_path}")
 PY
 }
@@ -831,6 +1029,7 @@ main() {
 
   local target_ref=""
   local force="0"
+  local agents=()
   local frameworks=()
 
   while [[ $# -gt 0 ]]; do
@@ -850,6 +1049,10 @@ main() {
         force="1"
         shift
         ;;
+      --antigravity)
+        agents+=("antigravity")
+        shift
+        ;;
       -h|--help)
         usage
         exit 0
@@ -861,7 +1064,7 @@ main() {
       --[a-zA-Z0-9]*)
         local fw_name="${1#--}"
         if [[ ! "$fw_name" =~ ^[a-z0-9][a-z0-9_-]*$ ]]; then
-          die "Invalid framework flag '$1'."
+          die "Invalid option '$1'."
         fi
         frameworks+=("$fw_name")
         shift
@@ -872,9 +1075,18 @@ main() {
     esac
   done
 
-  # Validate existing lockfile before any network call.
+  local agents_csv=""
+  local frameworks_csv=""
+  if [[ ${#agents[@]} -gt 0 ]]; then
+    agents_csv="$(join_csv "${agents[@]}")"
+  fi
+  if [[ ${#frameworks[@]} -gt 0 ]]; then
+    frameworks_csv="$(join_csv "${frameworks[@]}")"
+  fi
+
+  # Validate required agent flag and existing lockfile before any network call.
   local preflight_status
-  preflight_status="$(preflight_validate_lock "$command" "$force" "$target_ref" ${frameworks[@]+"${frameworks[@]}"})"
+  preflight_status="$(preflight_validate_lock "$command" "$force" "$target_ref" "$agents_csv" "$frameworks_csv")"
   if [[ "$preflight_status" == "UP_TO_DATE" ]]; then
     info "already up to date (${target_ref}). Use --force to re-apply."
     exit 0
@@ -890,7 +1102,7 @@ main() {
   fi
 
   if [[ "$command" == "update" && "$force" == "0" ]]; then
-    preflight_status="$(preflight_validate_lock "$command" "$force" "$target_ref" ${frameworks[@]+"${frameworks[@]}"})"
+    preflight_status="$(preflight_validate_lock "$command" "$force" "$target_ref" "$agents_csv" "$frameworks_csv")"
     if [[ "$preflight_status" == "UP_TO_DATE" ]]; then
       info "already up to date (${target_ref}). Use --force to re-apply."
       exit 0
@@ -902,11 +1114,7 @@ main() {
   local source_dir
   source_dir="$(download_source "$target_ref" "$_GUARD_TMP_DIR")"
 
-  if [[ ${#frameworks[@]} -gt 0 ]]; then
-    run_apply "$command" "$source_dir" "$target_ref" "$force" "${frameworks[@]}"
-  else
-    run_apply "$command" "$source_dir" "$target_ref" "$force"
-  fi
+  run_apply "$command" "$source_dir" "$target_ref" "$force" "$agents_csv" "$frameworks_csv"
 }
 
 main "$@"

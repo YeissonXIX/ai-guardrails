@@ -1,0 +1,149 @@
+{
+  "AGENTS.md": {
+    "trigger": "always_on",
+    "description": "Verify Flutter guardrail lints with dart analyze after Dart edits."
+  },
+  "config/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/config/**/*.dart",
+      "lib/**/config/**/*.dart"
+    ],
+    "description": "Flutter configuration and dependency wiring rules for config/."
+  },
+  "data/repositories/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/repositories/**/*.dart",
+      "lib/data/repositories/**/*.dart",
+      "lib/**/data/repositories/**/*.dart"
+    ],
+    "description": "Flutter concrete repository implementation rules for data/repositories/."
+  },
+  "data/services/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/data/services/**/*.dart",
+      "lib/**/data/services/**/*.dart",
+      "lib/services/**/*.dart",
+      "lib/**/services/**/*.dart"
+    ],
+    "description": "Flutter external service wrapper rules for data/services/."
+  },
+  "data/services/mappers/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/mappers/**/*.dart",
+      "lib/**/mappers/**/*.dart"
+    ],
+    "description": "Flutter DTO-to-domain mapper extension rules for mappers/."
+  },
+  "data/services/models/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/services/models/**/*.dart",
+      "lib/services/**/models/**/*.dart",
+      "lib/**/services/models/**/*.dart",
+      "lib/**/services/**/models/**/*.dart",
+      "lib/services/dto/**/*.dart",
+      "lib/services/dtos/**/*.dart",
+      "lib/**/services/dto/**/*.dart",
+      "lib/**/services/dtos/**/*.dart",
+      "lib/request/**/*.dart",
+      "lib/requests/**/*.dart",
+      "lib/**/request/**/*.dart",
+      "lib/**/requests/**/*.dart",
+      "lib/response/**/*.dart",
+      "lib/responses/**/*.dart",
+      "lib/**/response/**/*.dart",
+      "lib/**/responses/**/*.dart"
+    ],
+    "description": "Flutter service Request and Response DTO rules for data/services/models/."
+  },
+  "domain/models/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/models/**/*.dart",
+      "lib/entities/**/*.dart",
+      "lib/domain/models/**/*.dart",
+      "lib/domain/entities/**/*.dart",
+      "lib/**/domain/models/**/*.dart",
+      "lib/**/domain/entities/**/*.dart",
+      "lib/**/entities/**/*.dart"
+    ],
+    "description": "Flutter pure domain model and enhanced enum rules for domain/models/ and models/."
+  },
+  "domain/repositories/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/domain/repositories/**/*.dart",
+      "lib/**/domain/repositories/**/*.dart"
+    ],
+    "description": "Flutter abstract repository interface rules for domain/repositories/."
+  },
+  "domain/rules/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/domain/rules/**/*.dart",
+      "lib/**/domain/rules/**/*.dart"
+    ],
+    "description": "Flutter pure synchronous domain rules for domain/rules/."
+  },
+  "domain/use_cases/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/use_cases/**/*.dart",
+      "lib/domain/use_cases/**/*.dart",
+      "lib/**/use_cases/**/*.dart"
+    ],
+    "description": "Flutter stateless use case orchestration rules for domain/use_cases/."
+  },
+  "pages/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/pages/**/*.dart",
+      "lib/**/pages/**/*.dart",
+      "lib/screens/**/*.dart",
+      "lib/**/screens/**/*.dart",
+      "lib/viewmodels/**/*.dart",
+      "lib/view_models/**/*.dart",
+      "lib/**/viewmodels/**/*.dart",
+      "lib/**/view_models/**/*.dart"
+    ],
+    "description": "Flutter page, screen, and ViewModel rules for pages/."
+  },
+  "router/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/router/**/*.dart",
+      "lib/**/router/**/*.dart",
+      "lib/routing/**/*.dart",
+      "lib/**/routing/**/*.dart"
+    ],
+    "description": "Flutter routing and route-scoped Provider wiring rules for router/."
+  },
+  "theme/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/theme/**/*.dart",
+      "lib/**/theme/**/*.dart"
+    ],
+    "description": "Flutter theme and Material 3 design token rules for theme/."
+  },
+  "utils/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/utils/**/*.dart",
+      "lib/**/utils/**/*.dart"
+    ],
+    "description": "Flutter pure utility and Result<T> rules for utils/."
+  },
+  "widgets/AGENTS.md": {
+    "trigger": "glob",
+    "globs": [
+      "lib/widgets/**/*.dart",
+      "lib/**/widgets/**/*.dart"
+    ],
+    "description": "Flutter reusable and feature-scoped widget rules for widgets/."
+  }
+}
