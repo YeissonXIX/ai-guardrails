@@ -3,7 +3,7 @@
     "Stop": [
       {
         "type": "command",
-        "command": "in=$(cat); if printf '%s' \"$in\" | grep -Eq '\"continuationActive\"[[:space:]]*:[[:space:]]*true|\"terminationReason\"[[:space:]]*:[[:space:]]*\"(ERROR|USER_CANCELED|MAX_INVOCATIONS|MAX_FORCED_INVOCATIONS|MAX_TOKEN_BUDGET_EXCEEDED)\"'; then printf '{}\\n'; exit 0; fi; cd .. && command -v dart >/dev/null 2>&1 || { printf '{}\\n'; exit 0; }; dart format . >/dev/null 2>&1 || true; if dart analyze --fatal-warnings >/dev/null 2>&1; then printf '{}\\n'; else printf '{\"decision\":\"continue\",\"reason\":\"dart analyze --fatal-warnings failed. Run it and fix all issues.\"}\\n'; fi",
+        "command": "in=$(cat); if printf '%s' \"$in\" | grep -Eq '\"continuationActive\"[[:space:]]*:[[:space:]]*true|\"terminationReason\"[[:space:]]*:[[:space:]]*\"(ERROR|USER_CANCELED|MAX_INVOCATIONS|MAX_FORCED_INVOCATIONS|MAX_TOKEN_BUDGET_EXCEEDED)\"'; then printf '{}\\n'; exit 0; fi; cd .. && command -v dart >/dev/null 2>&1 || { printf '{}\\n'; exit 0; }; dart format . >/dev/null 2>&1 || true; if dart analyze --fatal-warnings >/dev/null 2>&1; then printf '{}\\n'; else printf '{\"decision\":\"continue\",\"reason\":\"dart analyze --fatal-warnings failed. Run dart analyze --fatal-warnings --format=json to inspect problemMessage and correctionMessage for every issue, then fix all issues.\"}\\n'; fi",
         "timeout": 60
       }
     ]

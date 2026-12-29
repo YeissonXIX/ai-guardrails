@@ -39,6 +39,7 @@ import 'src/rules/avoid_viewmodel_prop_drilling.dart';
 import 'src/rules/avoid_watch_in_callbacks.dart';
 import 'src/rules/require_abstract_interface_repository.dart';
 import 'src/rules/require_class_member_order.dart';
+import 'src/rules/require_command_in_viewmodel.dart';
 import 'src/rules/require_dispose_resources.dart';
 import 'src/rules/require_icon_button_tooltip.dart';
 import 'src/rules/require_immutable_config_classes.dart';
@@ -104,6 +105,7 @@ class FlutterGuardrailsLintsPlugin extends Plugin {
     registry.registerWarningRule(AvoidViewModelCreationInUi());
     registry.registerWarningRule(AvoidViewModelPropDrilling());
     registry.registerWarningRule(AvoidUiInViewModel());
+    registry.registerWarningRule(RequireCommandInViewModel());
     registry.registerWarningRule(RequireDisposeResources());
     registry.registerWarningRule(AvoidSideEffectsInBuild());
     registry.registerWarningRule(AvoidWatchInCallbacks());
